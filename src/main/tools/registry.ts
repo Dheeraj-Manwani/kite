@@ -86,7 +86,13 @@ export class ToolSession {
       if (def.review) { call.summary = await def.review(valid.data, { ...this.options.context, callId: id }); this.options.audit.updateToolSummary?.(call.row, call.summary); }
       if (this.options.context.signal.aborted || call.finished) return false;
     } catch { this.finish(call, { ok: false, message: 'Couldn’t identify the destination. Nothing ran. Try again with the destination app focused.' }, null); return false; }
-    const pending = this.options.broker.request(name, call.summary, valid.data, this.options.context.dryRun, this.options.context.signal);
+    const pending = this.options.broker.request(name, call.summary, valid.data, this.options.context.dryRun, this.options.context.signal, async () => {
+      this.options.context.signal.throwIfAborted();
+      const summary = def.review ? await def.review(valid.data, { ...this.options.context, callId: id }) : def.summarize(valid.data);
+      this.options.context.signal.throwIfAborted();
+      if (call.finished) throw new Error('Interaction ended');
+      call.summary = summary; this.options.audit.updateToolSummary?.(call.row, summary); this.options.changed(); return summary;
+    });
     const approvalId = this.pendingApproval = this.options.broker.current?.approvalId;
     const decision = await pending;
     this.pendingApproval = undefined;
@@ -141,7 +147,7 @@ export class ToolSession {
   close() {
     this.images = [];
     for (const id of [...this.streams.keys()]) this.inputEnded(id, 'aborted');
-    if (this.pendingApproval && this.options.broker.current?.approvalId === this.pendingApproval) this.options.broker.deny();
+    if (this.pendingApproval) this.options.broker.cancel(this.pendingApproval);
     for (const call of this.calls.values()) if (!call.finished && !call.executing) { call.granted = false; call.decision = 'denied'; this.finish(call, null, 'Interaction ended before execution.'); }
   }
 }

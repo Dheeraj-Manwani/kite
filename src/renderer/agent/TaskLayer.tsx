@@ -96,25 +96,27 @@ export function TaskLayer() {
         {view.job.order.delivery && <><dt>Delivery</dt><dd>{view.job.order.delivery}</dd></>}
       </dl>}
       {view.status === 'approval' && <div className="task-approval">
-        <button className="primary" onClick={() => control('allow')}>{view.job?.order ? 'Place order' : 'Yes'}</button>
-        {view.scope === 'once' && !view.risk && <button onClick={() => control('allowAll')}>Allow the rest</button>}
-        <button onClick={() => control('skip')}>No</button>
+        <button className="primary" onClick={() => control('allow')}>{view.job?.order ? 'Place order' : view.action && view.action.length <= 40 ? view.action : 'Allow this step'}</button>
+        <button onClick={() => control('skip')}>Skip step</button>
       </div>}
-      {view.status === 'approval' && view.ask && <div className="task-remember" role="group" aria-label={`Remember for “${view.ask.label}” steps`}>
+      {view.status === 'approval' && ((view.scope === 'once' && !view.risk) || view.ask) && <details className="task-permission-options" key={`${view.id}:${view.step}:${askKey}`}><summary>Permission options</summary>
+        {view.scope === 'once' && !view.risk && <><button onClick={() => control('allowAll')}>Allow the rest of this task</button><small>Your normal permission rules still apply.</small></>}
+      {view.ask && <div className="task-remember" role="group" aria-label={`Remember for “${view.ask.label}” steps`}>
         <span className="task-remember-label">{view.ask.label}</span>
         {view.ask.place && <select aria-label="Where to remember it" value={everywhere ? 'everywhere' : 'here'} onChange={e => setEverywhere(e.target.value === 'everywhere')}>
           <option value="here">on {view.ask.place}</option><option value="everywhere">everywhere</option></select>}
         {view.ask.always && <button onClick={() => control(everywhere || !view.ask?.place ? 'alwaysEverywhere' : 'always')}>Always</button>}
         <button onClick={() => control(everywhere || !view.ask?.place ? 'neverEverywhere' : 'never')}>Never</button>
-      </div>}
+      </div>}</details>}
       {view.log.length > 0 && <ol className="task-log">{view.log.map((entry, i) => <li key={i} className={entry.ok ? 'ok' : 'bad'}>{entry.text}</li>)}</ol>}
       {!finished && <div className="task-actions">
         {view.status === 'waiting' ? <button className="primary" onClick={() => control('resume')}>I’ve paid</button>
-          : <button onClick={() => control(view.status === 'paused' ? 'resume' : 'pause')}>{view.status === 'paused' ? 'Resume' : 'Pause'}</button>}
-        <button className="task-stop danger" onClick={() => control('stop')}>Stop</button>
+          : <button title={view.status === 'paused' ? 'Take a fresh look and continue this task' : 'Wait now; keep this task so you can resume'} onClick={() => control(view.status === 'paused' ? 'resume' : 'pause')}>{view.status === 'paused' ? 'Resume task' : 'Pause task'}</button>}
+        <button className="task-stop danger" title="End this task. Completed changes stay in the app." onClick={() => control('stop')}>Stop task</button>
       </div>}
       {!finished && <small className="task-hint">{view.status === 'waiting' ? 'Go ahead and pay: I’m watching the page and will tell you when the order is confirmed.'
-        : 'Say “stop” or press Esc anytime. Touching your mouse or keyboard pauses me. I never move your pointer.'}</small>}
+        : view.status === 'paused' ? 'Paused. Resume takes a fresh look before continuing. Stop ends the task; completed changes stay in the app.'
+        : 'Pause keeps the task for later. Stop ends it; completed changes stay. Say “stop” or press Esc anytime. Touching your mouse or keyboard pauses me.'}</small>}
     </section>
   </div>;
 }

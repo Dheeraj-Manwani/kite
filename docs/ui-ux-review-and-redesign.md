@@ -17,7 +17,7 @@ This plan covers **22 issues**. Each issue explains the problem, the proposed fi
 
 ### Implementation progress — 11 October 2026
 
-**Phases 1–3 are built. Phase 3 has passed conversation, capture-policy, and native focus checks; wider desktop review is still pending.**
+**Phases 1–4 are built. Conversation, capture-policy, native focus, and permission checks have passed; wider desktop review is still pending.**
 
 - New installs use **Subtle** motion and **At screen edge** placement. Kite settles without an idle floating or breathing loop. **Still** uses steady signals; **Playful** keeps optional character movement. Older Calm / Lively preferences become Subtle / Playful.
 - Answers stay in place when the pointer moves, including across displays. Text appears as soon as it arrives, without waiting for speech.
@@ -34,12 +34,16 @@ This plan covers **22 issues**. Each issue explains the problem, the proposed fi
 - A deliberate click or mark during the hold captures the display where that hold began. The pointer stays normal until marking starts. Screen-reading tools still ask for approval.
 - Marked answers show **Display**, **capture time**, and **View capture**. Earlier turns clearly say that their old capture is not attached to the follow-up; the model does not receive those old pixels again.
 - Kite remembers the window you left when opening its textbox and returns to it when closing. An intentional switch to another app takes priority. Paste approval names the app and window, then checks that destination again before sending Ctrl + V. A changed or closed destination stops the paste.
+- Permission cards show the action first, with a named button such as **Paste into Notepad** and **Cancel**. Task-wide choices and remembered permissions live behind **Permission options**.
+- Ordinary decisions have no countdown or last-second animation. **Decide later** keeps the action waiting behind a small **Show waiting action** handle. **Review again** checks its destination and shows a fresh card; it does not run the action.
+- You can type or speak a question about a pending action. **“Where will it go?”** shows the reviewed destination and leaves it waiting. Uncertain replies also leave it waiting. **“Yes, but use Firefox instead”** cancels the old proposal and prepares a new request for approval.
+- **Pause task** keeps the task and abandons the current step. **Resume task** takes a fresh look. **Stop task** ends the task; changes already completed stay in the app. Reading a decision or deliberately pausing does not use up the task's active-work time limit.
 
-**Checked:** 315 main tests, 35 unit tests, the full renderer interaction suite, native settings persistence, rebuilt-app startup, and native focus/paste fixtures. Visible capture exclusion passed on the available 100% display using synthetic content. Reading screenshots cover light, dark, and high contrast.
+**Checked:** 322 main tests, 40 unit tests, TypeScript, lint, the full renderer interaction suite, rebuilt-app startup, and native focus/paste fixtures. Phase 4 checks cover questions, uncertainty, changed instructions, postponement, failed review, old confirmation rejection, and paused task deadlines. Native review rejects renamed or closed remembered windows without changing focus. Earlier native settings and visible capture-exclusion checks passed on the available 100% display using synthetic content. Reading screenshots cover light, dark, and high contrast.
 
-**Limits to understand:** Sent messages are saved in History. Unsent drafts survive view changes while Kite is running; they are not saved across an app restart. The panel can show older messages, but the model receives the most recent conversation context.
+**Limits to understand:** Sent conversation messages are saved in History. Unsent drafts and postponed voice-tool requests survive view changes while Kite is running; they are not restored after an app restart. The panel can show older messages, but the model receives the most recent conversation context. Permission explanations use the reviewed card's information; they do not inspect another app or call a model. A change can only be prepared if Kite has a tool that supports it; arbitrary output folders and PDF conversion are examples of future capabilities.
 
-**Still to do:** Test actual corner dragging, keyboard navigation and input methods, display changes, and 125% / 150% Windows scaling on a real desktop. Marked captures still use the brief hiding fallback. Removing that fallback awaits mixed-display and recording checks; ordinary voice holds already avoid it. Permission wording and the agent screens belong to later phases.
+**Still to do:** Test actual corner dragging, keyboard navigation and input methods, display changes, and 125% / 150% Windows scaling on a real desktop. Marked captures still use the brief hiding fallback. Removing that fallback awaits mixed-display and recording checks; ordinary voice holds already avoid it. Moving task cards and agent screens into the conversation belongs to Phase 5.
 
 ### What to fix first
 
@@ -652,20 +656,28 @@ Basic readability, keyboard access, and contrast belong in every phase. Phase 7 
 
 **What we will build:**
 
-- [ ] Put the action and destination first in one permission card.
-- [ ] Use specific buttons such as Paste into Word or Start conversion.
-- [ ] Move advanced permission choices into Permission options.
-- [ ] Replace the animated countdown with Decide later, Cancel, and Review again where needed.
-- [ ] Keep the pending action when the user asks a question about it.
-- [ ] Ask for fresh approval when the action or destination changes.
-- [ ] Keep approval replies connected to the original task.
-- [ ] Give Pause task and Stop task clear, separate meanings.
+- [x] Put the action and destination first in one permission card. Tasks show the app and goal before the details.
+- [x] Use specific buttons: **Paste into Notepad**, **Start task**, or the named task step. A converter can use **Start conversion** when that tool exists.
+- [x] Move task-wide approval and remembered permission choices into **Permission options**. Opening it grants nothing.
+- [x] Remove the countdown and urgency animation. **Decide later** folds the waiting action away; **Cancel** declines it; **Review again** checks the current information.
+- [x] Keep the pending action when the user asks a question or gives an uncertain reply. Questions use the existing card; no extra inspection or model call runs.
+- [x] Prepare a new approval for changed instructions. Reviewing a postponed paste checks its current destination and replaces the old approval ID. Failed checks keep approval blocked.
+- [x] Keep voice and typed permission replies with the original conversation. The reply includes the card it referred to, so an old confirmation cannot approve a refreshed voice-tool request.
+- [x] Name **Pause task**, **Resume task**, and **Stop task** clearly. Pausing abandons the step; resuming checks the app again. Reading and paused time do not consume the active-work budget.
 
 **What this fixes:** Overloaded cards, permission pressure, questions cancelling the request, and confusing task controls. Covers UX-R12, R13, R14, and the task-control part of R19.
 
 **What will feel better:** Permission will feel like a short, understandable decision within the conversation.
 
-**Example:** Kite asks “Save this PDF?” You ask “Where?” and it shows the destination while keeping the action waiting. You choose another folder, review the updated action, and approve it.
+**Example with today's tools:** Kite asks “Create Plan.md?” You ask “Where?” and it explains **Documents → Kite Notes** without saving anything. You say “Call it Weekly plan instead.” The first proposal is cancelled and Kite prepares a new card. You approve the revised note.
+
+**Another example:** Choose **Decide later** on a paste request, then check the destination window. Return with **Show waiting action**, choose **Review again**, read the new app/window name, and approve. Review itself never pastes.
+
+**Why this approach:** [Raycast pauses a chat and shows the proposed tool call][S6]. We use that familiar in-conversation decision, while keeping Kite's summaries generated by code. Removing the human-decision deadline follows [W3C timing guidance][S9]. Hiding advanced choices is our adaptation to Kite's small panel; it does not change the user's existing permission settings.
+
+**Practical limits:** Waiting actions live in the current app session. Closing Kite cancels them. Explanations cover only facts already on the card; they are not a general research chat. Task cards still occupy their existing desktop surface until Phase 5. Active work and payment confirmation retain their bounded timeouts, and completed changes are not undone by Stop.
+
+**Checked in this phase:** The automated tests verify that questions and uncertainty do not run tools; changed requests need new approval; postponement and review never approve on their own; cancelled reviews cannot bring an old card back; and paused or reading time does not exhaust the task budget. Native fixtures check destination changes and clipboard restoration using blank test editors. The renderer checks the simpler buttons, hidden permission options, waiting handle, fresh card visibility, and review-error message.
 
 **Ready to move on when:** Questions preserve the request; changes require renewed review; timeout never means approval; and postponed actions are checked again before running. Making the card simpler must not grant broader access.
 
@@ -823,7 +835,7 @@ These links let developers check the reasoning without adding code details to ev
 - **Motion:** [idle moods][C05], [animation loop][C06], [default settings][C07], [motion choices][C08], [reactions][C10].
 - **Reading and follow-ups:** [answer reset, speech reveal, expiry, and controls][C09], [bubble placement][C10], [reading styles][C16], [conversation context][C17], [History][C18].
 - **Capture:** [voice activation][C11], [screen capture][C12], [hiding acknowledgement][C13], [hiding styles][C14], [capture setup][C15].
-- **Approval:** [permission card][C21], [task decisions][C22], [30-second expiry and yes/no parsing][C23], [reply handling][C11].
+- **Approval:** [permission card][C21], [task decisions][C22], [waiting, postponement, review and reply classification][C23], [reply handling][C11].
 - **Window and focus:** [overlay focus][C19], [click handling][C20], [shared navigation][C24], [window opening][C25], [window size defaults][C26].
 - **Task handoff and context:** [background start][C27], [command routing][C15], [model picker][C29], [guide panel][C30], [answer links][C28].
 - **Previous completion claims:** [existing design document][C31].

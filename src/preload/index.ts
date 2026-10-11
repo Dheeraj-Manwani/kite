@@ -71,6 +71,7 @@ const api: KiteAPI = {
   setOverlayInteractive: value => ipcRenderer.send('overlay:setInteractive', value),
   openSettings: () => ipcRenderer.send('settings:open'),
   approveTool: (id, approved, scope) => ipcRenderer.invoke('tools:approve', scope ? { id, approved, scope } : { id, approved }),
+  manageApproval: (id, action) => ipcRenderer.invoke('tools:manageApproval', { id, action }),
   getToolCalls: () => ipcRenderer.invoke('tools:recent'),
   onToolCallsChanged(callback) {
     const listener = (_event: IpcRendererEvent, calls: import('../shared/types').ToolAudit[]) => callback(calls);
@@ -91,7 +92,7 @@ const api: KiteAPI = {
   previewVoice: () => ipcRenderer.invoke('voice:preview'),
   reportPlayback: (id, event) => ipcRenderer.send('tts:playback', id, event),
   stopSpeech: id => ipcRenderer.send('tts:stopSpeech', id),
-  submitText: text => ipcRenderer.invoke('conversation:submit', text),
+  submitText: (text, approvalId) => ipcRenderer.invoke('conversation:submit', text, approvalId),
   newConversation: () => ipcRenderer.invoke('conversation:new'),
   continueConversation: id => ipcRenderer.invoke('conversation:continue', id),
   onConversationOpen(callback) { const listener = (_event: IpcRendererEvent, snapshot: import('../shared/release').OpenConversation) => callback(snapshot); ipcRenderer.on('conversation:open', listener); return () => ipcRenderer.removeListener('conversation:open', listener); },
@@ -140,7 +141,7 @@ const api: KiteAPI = {
   copyText: text => ipcRenderer.invoke('bubble:copy', text),
   onVoiceEvent(callback) {
     const channels: VoiceEventType[] = ['text:start', 'conversation:started', 'vision:attached', 'vision:routed', 'vision:done', 'ptt:start', 'ptt:stop', 'ptt:cancel', 'ptt:tooShort',
-      'voice:thinking', 'voice:transcript', 'voice:empty', 'voice:aborted', 'llm:delta', 'llm:done', 'llm:error', 'model:changed', 'model:fallback', 'voice:muted', 'voice:metrics', 'tool:approvalRequired', 'tool:decision', 'tool:executing', 'tool:result', 'approval:resume', 'reminder:fired', 'tts:start', 'tts:chunk', 'tts:timestamps', 'tts:done', 'tts:stop', 'tts:error', 'guide:announce'];
+      'voice:thinking', 'voice:transcript', 'voice:empty', 'voice:aborted', 'llm:delta', 'llm:done', 'llm:error', 'model:changed', 'model:fallback', 'voice:muted', 'voice:metrics', 'tool:approvalRequired', 'tool:decision', 'tool:executing', 'tool:result', 'approval:resume', 'approval:reply', 'reminder:fired', 'tts:start', 'tts:chunk', 'tts:timestamps', 'tts:done', 'tts:stop', 'tts:error', 'guide:announce'];
     const listener = (_event: IpcRendererEvent, event: VoiceEvent) => callback(event);
     channels.forEach(channel => ipcRenderer.on(channel, listener));
     return () => channels.forEach(channel => ipcRenderer.removeListener(channel, listener));

@@ -12,8 +12,6 @@ export const voiceRuntime = {
   reaction: null as { kind: Reaction; at: number; intensity?: number } | null,
   mutedUntil: 0,
   toolPose: null as 'proposing' | 'executing' | null,
-  /** When the pending approval auto-cancels (Date.now() ms), for the kite's one nudge in its last 5 s. */
-  approvalEndsAt: 0,
   /** When the latest spoken word began (performance.now() ms), for the kite's small nods while talking. */
   wordAt: 0,
   alarmUntil: 0,

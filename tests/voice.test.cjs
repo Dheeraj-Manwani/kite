@@ -134,6 +134,49 @@ for (const [utterance,expected] of [['yes','approved'],['no','denied'],['no, ope
     await controller.shutdown();
   });
 }
+for (const typed of [false,true]) test(`${typed?'Typed':'Voice'} questions and ambiguity preserve the pending action without another model call`,async()=>{
+  const {ApprovalBroker}=require('../src/main/tools/approval.ts');let controller,asks=0,decision,signal;
+  const transcripts=['Save a note','Where will it go?','maybe','yes'];
+  const broker=new ApprovalBroker(card=>controller.presentApproval(card),(card,d)=>controller.approvalDecision(card,d));
+  const f=fixture({approvals:broker,transcribe:async()=>transcripts.shift(),ask:async(_m,_k,s)=>{
+    asks++;signal=s;decision=await broker.request('create_note','Create and open "Plan.md" in Documents/Kite Notes?',{title:'Plan',content:'Fixture'},false,s);return 'Finished.';
+  }});controller=f.controller;
+  const id=controller.start();controller.stop();const pending=controller.submit(id,new ArrayBuffer(8));await new Promise(r=>setImmediate(r));
+  const original=broker.current.approvalId;
+  for(const text of ['Where will it go?','maybe']) {
+    if(typed) {assert.equal(controller.canSubmitText(original),true);assert.equal(controller.canSubmitText('old-card'),false);await controller.submitText(text);}
+    else {const reply=controller.start();controller.stop();await controller.submit(reply,new ArrayBuffer(8));}
+    assert.equal(signal.aborted,false);assert.equal(broker.current.approvalId,original);assert.equal(asks,1);assert.equal(decision,undefined);
+  }
+  assert.ok(f.events.some(e=>e.type==='approval:reply'&&e.id===id&&/Documents → Kite Notes/.test(e.text)));
+  if(typed)await controller.submitText('yes');else {const reply=controller.start();controller.stop();await controller.submit(reply,new ArrayBuffer(8));}
+  await pending;assert.equal(decision,'approved');await controller.shutdown();
+});
+test('a changed instruction cancels the old proposal and needs approval of the revised action',async()=>{
+  const {ApprovalBroker}=require('../src/main/tools/approval.ts');let controller,asks=0;const decisions=[],contexts=[];
+  const broker=new ApprovalBroker(card=>controller.presentApproval(card),(card,d)=>{decisions.push(d);controller.approvalDecision(card,d);});
+  const f=fixture({approvals:broker,ask:async(_m,_k,s,_delta,_model,_tools,context)=>{
+    contexts.push(context);asks++;await broker.request('open_app',asks===1?'Open "Spotify"?':'Open "Firefox"?',{name:asks===1?'Spotify':'Firefox'},false,s);s.throwIfAborted();return 'Opened.';
+  }});controller=f.controller;
+  const original=controller.submitText('Open Spotify');await new Promise(r=>setImmediate(r));const old=broker.current.approvalId;
+  const changed=controller.submitText('no, open Firefox instead');await new Promise(r=>setImmediate(r));
+  assert.deepEqual(decisions,['denied']);assert.equal(asks,2);assert.match(contexts[1],/cancelled proposal: Open "Spotify"/);assert.notEqual(broker.current.approvalId,old);
+  assert.equal(controller.decideApproval(old,true),false);assert.match(broker.current.summary,/Firefox/);
+  controller.decideApproval(broker.current.approvalId,true);await Promise.all([original,changed]);assert.deepEqual(decisions,['denied','approved']);await controller.shutdown();
+});
+test('postponed permission cannot be approved by a typed yes, and voice confirmation cannot approve a replaced card',async()=>{
+  const {ApprovalBroker}=require('../src/main/tools/approval.ts');let controller,finishTranscript,decision;
+  const broker=new ApprovalBroker(card=>controller.presentApproval(card),(card,d)=>controller.approvalDecision(card,d));
+  const f=fixture({approvals:broker,transcribe:()=>new Promise(r=>{finishTranscript=r;}),ask:async(_m,_k,s)=>{decision=await broker.request('write_clipboard','Copy?',{text:'Fixture'},false,s);return 'Finished.';}});controller=f.controller;
+  const pending=controller.submitText('Copy this');await new Promise(r=>setImmediate(r));
+  await controller.manageApproval(broker.current.approvalId,'later');await controller.submitText('yes');assert.equal(decision,undefined);assert.equal(broker.current.state,'postponed');
+  await controller.manageApproval(broker.current.approvalId,'review');const reply=controller.start();controller.stop();const confirming=controller.submit(reply,new ArrayBuffer(8));await new Promise(r=>setImmediate(r));
+  // A read-only refresh finishes while speech is being transcribed; the earlier yes must not apply to it.
+  await broker.review(broker.current.approvalId);finishTranscript('yes');await confirming;
+  assert.equal(f.events.some(e=>e.type==='tool:approvalRequired'&&e.id===reply),false,'refresh belongs to the parent action, not the recording');
+  assert.equal(decision,undefined);assert.ok(f.events.some(e=>e.type==='approval:reply'&&/changed while you were speaking/.test(e.text)));
+  controller.decideApproval(broker.current.approvalId,false);await pending;await controller.shutdown();
+});
 test('Escape during voice confirmation denies parent and cancels recording',async()=>{
   const {ApprovalBroker}=require('../src/main/tools/approval.ts');let controller,decision;
   const broker=new ApprovalBroker(card=>controller.presentApproval(card),(card,d)=>controller.approvalDecision(card,d));
@@ -225,6 +268,7 @@ test('approval buttons name the action they approve', () => {
   assert.equal(approvalAction({ toolName: 'open_app', summary: 'Find matching apps for "note"? No app will open until a match is chosen.' }), 'Find apps');
   assert.equal(approvalAction({ toolName: 'open_url', summary: 'Open github.com?' }), 'Open github.com');
   assert.equal(approvalAction({ toolName: 'type_text', summary: 'Paste "hi" into the currently focused app?' }), 'Paste text');
+  assert.equal(approvalAction({ toolName: 'type_text', summary: 'Paste "hi" into Notepad — “Test note”?' }), 'Paste into Notepad');
   assert.equal(approvalAction({ toolName: 'show_me_how', summary: 'Guide you through "x" in Word?' }), 'Start guide');
   assert.equal(approvalAction({ toolName: 'something_new', summary: 'Do a new thing?' }), 'Allow');
 });

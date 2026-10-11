@@ -124,7 +124,7 @@ test('model output is validated into one action; the prompt carries controls, hi
 
 const timing = { pointMs: 0, settleMs: 0, retryMs: 1, launchMs: 3000, wallMs: 60000, lingerMs: 5, rateRetries: 4, rateMaxMs: 5 };
 const notepad = { hwnd: 11, title: 'Untitled - Notepad', process: 'notepad', pid: 42, rect: { x: 0, y: 0, width: 800, height: 600 }, foreground: true };
-function harness({ decisions = [], scope = 'task', vision = false, windows, launch = false, elements, overrides = {} } = {}) {
+function harness({ decisions = [], scope = 'task', vision = false, windows, launch = false, elements, overrides = {}, timingOverrides = {} } = {}) {
   const h = { views: [], said: [], acts: [], keys: [], audits: [], ended: [], prompts: [], looks: 0 };
   const controls = elements ?? [el(0, 'File', 'MenuItem', { patterns: ['expand'] }), el(1, 'Text editor', 'Document', { patterns: ['value'], focused: true }),
     el(2, 'Delete', 'Button', { patterns: ['invoke'] }), el(3, 'Name', 'Edit', { patterns: ['value'] }), el(4, 'Plain', 'Edit')];
@@ -142,7 +142,7 @@ function harness({ decisions = [], scope = 'task', vision = false, windows, laun
     audit: (type, summary, decision, result) => h.audits.push({ type, summary, decision, ok: result.ok }),
     finished: (message, status) => h.ended.push({ message, status }), ...overrides,
   };
-  h.session = new TaskSession(1, 'Write hello', 'Notepad', scope, deps, vision, 15, timing);
+  h.session = new TaskSession(1, 'Write hello', 'Notepad', scope, deps, vision, 15, { ...timing, ...timingOverrides });
   Object.defineProperty(h, 'view', { get: () => h.views.filter(Boolean).at(-1) });
   h.until = async (predicate, label) => { for (let i = 0; i < 300 && !predicate(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(predicate(), label + ': ' + JSON.stringify(h.view)); };
   return h;
@@ -192,6 +192,25 @@ test('risky steps ask even inside an approved task, out loud', async () => {
   assert.equal(h.acts.length, 0);
   h.session.command('stop'); await h.until(() => h.ended.length, 'stops');
   assert.equal(h.ended[0].status, 'stopped'); assert.equal(h.acts.length, 0);
+});
+test('permission questions stay local, reading and pausing do not consume the active-work deadline, and resume reviews a fresh step', async () => {
+  const h=harness({scope:'once',decisions:[{type:'click',ref:0},{type:'click',ref:2}],timingOverrides:{wallMs:250}});
+  try {
+    h.session.start();await h.until(()=>h.view?.status==='approval','first review');
+    assert.match(h.session.command('Where will this happen?'),/Notepad.*does not approve/);
+    assert.match(h.session.command('not sure what to use'),/still waiting/);assert.equal(h.prompts.length,1);assert.equal(h.acts.length,0);
+    await new Promise(r=>setTimeout(r,300));assert.equal(h.view.status,'approval');assert.equal(h.ended.length,0);
+    assert.match(h.session.command('Decide later'),/I’ll wait/);assert.equal(h.view.status,'paused');
+    await new Promise(r=>setTimeout(r,300));assert.equal(h.ended.length,0);
+    h.session.control('resume');await h.until(()=>h.view?.status==='approval','fresh review');
+    assert.equal(h.prompts.length,2);assert.match(h.view.action,/Delete/);assert.equal(h.acts.length,0);
+    h.session.control('allow');await h.until(()=>h.ended.length,'finishes');assert.equal(h.acts.length,1);assert.equal(h.ended[0].status,'done');
+  } finally {h.session.dispose();}
+});
+test('changing a task step pauses and discards that proposed action without approving it',async()=>{
+  const h=harness({scope:'once',decisions:[{type:'click',ref:0}]});
+  try {h.session.start();await h.until(()=>h.view?.status==='approval','review');assert.equal(h.session.command('yes, but use Word instead'),undefined);assert.equal(h.view.status,'paused');assert.equal(h.acts.length,0);assert.equal(h.audits.length,0);}
+  finally {h.session.dispose();}
 });
 test('the step budget is strict', async () => {
   const h = harness({ decisions: Array.from({ length: 40 }, () => ({ type: 'press_keys', keys: 'Tab' })) });

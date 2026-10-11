@@ -14,7 +14,9 @@ app.whenReady().then(async()=>{
   let busy=false,last=0;
   setInterval(async()=>{
     if(busy||!fs.existsSync(path.join(channel,'request.json')))return;
-    const r=JSON.parse(fs.readFileSync(path.join(channel,'request.json'),'utf8'));if(r.id===last)return;last=r.id;busy=true;
+    // The parent may be replacing this small file during a poll; retry partial writes next tick.
+    let r;try{r=JSON.parse(fs.readFileSync(path.join(channel,'request.json'),'utf8'));}catch{return;}
+    if(r.id===last)return;last=r.id;busy=true;
     try {const win=windows[r.window??0];let result;
       if(r.op==='focus'){win.show();win.focus();await win.webContents.executeJavaScript("document.querySelector('textarea').focus()");const handle=win.getNativeWindowHandle();result={hwnd:Number(handle.length===8?handle.readBigUInt64LE():handle.readUInt32LE()),pid:process.pid};}
       else if(r.op==='value')result=await win.webContents.executeJavaScript("document.querySelector('textarea').value");

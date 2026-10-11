@@ -40,10 +40,15 @@ app.whenReady().then(async()=>{
     await focusEditor(1);
     assert.equal((await tool.execute({text:'Wrong destination'},{...ctx,callId:'changed'})).ok,false);assert.equal(await call('value',1),'');assert.equal(await clipboard.readText(),'clipboard fixture');
     assert.equal(await focus.restore(),false,'a user switch is respected');
-    await focusEditor(0);await tool.review({text:'Changed window'},{...ctx,callId:'renamed'});await call('rename');
+    await focusEditor(0);await focus.remember();await tool.review({text:'Changed window'},{...ctx,callId:'renamed'});await call('rename');
     assert.equal((await tool.execute({text:'Changed window'},{...ctx,callId:'renamed'})).ok,false);assert.equal(await call('value'),'Phase 3 paste');
-    await focusEditor(1);const closed=await focus.capture(signal);await call('close',1);assert.equal(await focus.paste(closed,signal),false);
-    console.log('PASS native focus return, paste from Kite into a reviewed blank editor, same-process window switch rejection, title change rejection, closed window rejection, and clipboard restoration.');
+    stage='stale review validation';assert.equal(await fixtureActivator.activate(controls),true);
+    assert.equal(await focus.capture(signal),null,'a renamed remembered destination cannot receive a fresh approval');
+    await assert.rejects(()=>tool.review({text:'Review again'},{...ctx,callId:'fresh-renamed'}));assert.equal(win.isFocused(),true,'review never activates the old window');
+    await focusEditor(1);await focus.remember();const closed=await focus.capture(signal);await call('close',1);assert.equal(await focus.paste(closed,signal),false);
+    assert.equal(await fixtureActivator.activate(controls),true);assert.equal(await focus.capture(signal),null,'review rejects a closed remembered window');assert.equal(win.isFocused(),true);
+    assert.equal(await clipboard.readText(),'clipboard fixture');
+    console.log('PASS native focus return, reviewed paste, same-process switch rejection, title/closed-window rejection during execution and fresh review, read-only review preserving focus, and clipboard restoration.');
   }catch(error){console.error(error);process.exitCode=1;}
   finally{clearTimeout(timeout);focus?.stop();fixtureActivator?.stop();win?.destroy();child?.kill();if(saved){if(saved.length)await electronClipboard.write(saved);else await clipboard.clear();}app.exit(process.exitCode||0);}
 });

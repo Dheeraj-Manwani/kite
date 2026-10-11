@@ -7,6 +7,7 @@ import { labelScore } from '../guide/grounding';
 import type { Decision, StepPrompt } from './model';
 import type { ActResult, KeyItem, Target } from './sidecar';
 import { SidecarError } from '../guide/uia';
+import { classifyApproval } from '../tools/approval';
 export interface TaskDeps {
   windows(signal: AbortSignal): Promise<AgentWindow[]>;
   snapshot(target: Target, signal: AbortSignal): Promise<AgentSnapshot>;
@@ -159,6 +160,10 @@ export class TaskSession {
   private misses = 0;
   private failed = 0;
   private wall?: ReturnType<typeof setTimeout>;
+  private wallDeadline = 0;
+  private wallRemaining = 0;
+  private wallMessage = 'This is taking too long, so I stopped.';
+  private wallConfigured = false;
   private linger?: ReturnType<typeof setTimeout>;
   constructor(readonly id: number, readonly goal: string, readonly app: string, private scope: TaskScope, private deps: TaskDeps,
     private vision = false, public budget = maxTaskSteps, private timing: TaskTiming = taskTiming) {}
@@ -178,9 +183,21 @@ export class TaskSession {
       phases: plan.phases.map((p, i) => ({ id: p.id, title: p.title, state: !p.kite ? 'yours' : complete || i < this.phase ? 'done' : i === this.phase && !this.finished ? 'active' : 'pending' })) };
   }
   private emit() { this.deps.emit(this.view()); }
-  private set(status: TaskStatus, message: string) { if (this.finished) return; this.status = status; this.message = message; this.emit(); }
+  private armWall(ms: number, message = 'This is taking too long, so I stopped.') {
+    clearTimeout(this.wall); this.wallConfigured = true; this.wallRemaining = ms; this.wallMessage = message; this.wallDeadline = Date.now() + ms;
+    this.wall = setTimeout(() => this.end('failed', message), ms);
+  }
+  private set(status: TaskStatus, message: string) {
+    if (this.finished) return;
+    // The running-work budget excludes time spent reading a decision, answering, or deliberately paused.
+    if (['approval', 'asking', 'paused'].includes(status)) {
+      if (this.wallDeadline) this.wallRemaining = Math.max(0, this.wallDeadline - Date.now());
+      clearTimeout(this.wall); this.wallDeadline = 0;
+    } else if (this.wallConfigured && !this.wallDeadline) this.armWall(this.wallRemaining, this.wallMessage);
+    this.status = status; this.message = message; this.emit();
+  }
   start() {
-    this.wall = setTimeout(() => this.end('failed', 'This is taking too long, so I stopped.'), this.timing.wallMs);
+    this.armWall(this.timing.wallMs);
     void this.run();
   }
   private async run() {
@@ -191,7 +208,7 @@ export class TaskSession {
         if (this.finished) return;
         if (this.plan) {
           this.budget = Math.max(this.budget, jobLimits.steps); this.allowed = [...this.plan.scope];
-          clearTimeout(this.wall); this.wall = setTimeout(() => this.end('failed', 'This is taking too long, so I stopped.'), Math.max(this.timing.wallMs, jobLimits.wallMs));
+          this.armWall(Math.max(this.timing.wallMs, jobLimits.wallMs));
         }
       }
       this.set('starting', `Finding ${this.app}…`);
@@ -510,7 +527,7 @@ export class TaskSession {
    */
   private async waitForPayment(message: string, signal: AbortSignal) {
     const deadline = Date.now() + (this.timing.payMs ?? 10 * 60_000);
-    clearTimeout(this.wall); this.wall = setTimeout(() => this.end('failed', 'I couldn’t confirm the order went through. Check your orders page before you pay again.'), (this.timing.payMs ?? 10 * 60_000) + 60_000);
+    this.armWall((this.timing.payMs ?? 10 * 60_000) + 60_000, 'I couldn’t confirm the order went through. Check your orders page before you pay again.');
     this.action = null; this.target = null; this.set('waiting', message); this.deps.say(message);
     let nudged = false;
     while (!this.finished) {
@@ -764,7 +781,14 @@ export class TaskSession {
     const action = classifyTaskCommand(text);
     if (this.status === 'approval') {
       if (action === 'pause') { this.control('pause'); return 'Okay, I’ll wait.'; }
-      if (action === 'new-request' || action === 'resume') return undefined;
+      if (action === 'resume') return 'This step still needs a decision. Approve the action shown on the card, skip it, or pause the task.';
+      if (action === 'new-request') {
+        const intent = classifyApproval(text);
+        if (intent === 'later') { this.pause('Paused for later. Resume takes a fresh look before continuing.'); return 'Okay, I’ll wait. Resume the task when you’re ready.'; }
+        if (intent === 'review') { this.pause('Checking this step again.'); this.resume(); return 'Taking a fresh look. Review the next action before approving.'; }
+        if (intent === 'change' || intent === 'new-request') { this.pause('Paused while you change the request. The earlier step will not run.'); return undefined; }
+        return `This step is still waiting: ${this.action ?? 'the action on the card'}, in ${this.app}.${this.risk ? ` ${this.risk}` : ''} Asking a question does not approve it. Choose the action button, skip this step, or describe what to change.`;
+      }
       const ask = this.ask, where = ask?.place ? ` on ${ask.place}` : '', what = ask ? categoryInfo[ask.category] : null;
       this.control(action);
       if (action === 'stop') return 'Okay, I’ve stopped.';

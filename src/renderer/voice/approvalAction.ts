@@ -7,7 +7,7 @@ const verbs: Record<string, string> = {
   type_text: 'Paste text', write_clipboard: 'Copy to clipboard', read_clipboard: 'Read clipboard', read_screen: 'Look at screen',
   create_note: 'Create note', set_reminder: 'Set reminder', set_timer: 'Start timer', cancel_reminder: 'Cancel reminder',
   web_search: 'Search', show_me_how: 'Start guide', explain_on_whiteboard: 'Draw it', get_datetime: 'Check the time',
-  list_reminders: 'Show reminders', do_task: 'Start', reorder: 'Order again',
+  list_reminders: 'Show reminders', do_task: 'Start task', reorder: 'Order again',
 };
 
 export function approvalAction({ toolName, summary }: Pick<ApprovalCard, 'toolName' | 'summary'>): string {
@@ -16,6 +16,10 @@ export function approvalAction({ toolName, summary }: Pick<ApprovalCard, 'toolNa
   if (opened && opened[1].length <= 24) return `Open ${opened[1]}`;
   if (toolName === 'open_app') return opened ? 'Open app' : 'Find apps';
   if (toolName === 'open_url') return 'Open link';
+  if (toolName === 'type_text') {
+    const destination = / into (.+) — “.*”\?$/.exec(summary)?.[1];
+    if (destination && destination.length <= 24) return `Paste into ${destination}`;
+  }
   return verbs[toolName] ?? 'Allow';
 }
 

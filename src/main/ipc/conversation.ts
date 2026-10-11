@@ -11,9 +11,9 @@ export function publishConversation(snapshot: OpenConversation) { getOverlayWind
 
 export function registerConversationIPC(deps: { controller: VoiceController; conversation: Conversation; history: ReturnType<typeof openDatabase>; settle(): Promise<void> }) {
   let switching = false;
-  ipcMain.handle('conversation:submit', (event, text: unknown): OperationResult => {
+  ipcMain.handle('conversation:submit', (event, text: unknown, approvalId?: unknown): OperationResult => {
     if (!trusted(event, 'overlay') || typeof text !== 'string' || !text.trim() || text.length > 8000) return { ok: false, error: 'Write a question of up to 8,000 characters.' };
-    if (switching || !deps.controller.canSubmitText()) return { ok: false, error: 'Wait for the current request or answer its permission card first.' };
+    if (switching || !deps.controller.canSubmitText(approvalId)) return { ok: false, error: 'Wait for Kite to finish, or review the current permission card before replying.' };
     void deps.controller.submitText(text.trim()); return { ok: true };
   });
   const open = async (id: string | null): Promise<OperationResult> => {

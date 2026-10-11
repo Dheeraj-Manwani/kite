@@ -22,6 +22,10 @@
 .task-remember-label { flex: 1 1 100%; }
 .task-remember select { flex: 1 1 auto; min-width: 0; padding: 3px 6px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface); color: var(--text); font-size: var(--fs-caption); }
 .task-remember button { flex: 0 0 auto; padding: 4px 10px; font-size: var(--fs-caption); }
+.task-permission-options { margin-top: 8px; font-size: var(--fs-caption); }
+.task-permission-options summary { cursor: pointer; color: var(--text-muted); }
+.task-permission-options > button { margin-top: 8px; }
+.task-permission-options > small { display: block; margin-top: 4px; color: var(--text-muted); }
 .task-handsoff { margin-left: 4px; }
 .task-log { margin: 6px 0 0; padding-left: 18px; max-height: 110px; overflow: auto; font-size: var(--fs-caption); color: var(--text-muted); }
 .task-log li.ok::marker { content: '✓  '; color: var(--success); }

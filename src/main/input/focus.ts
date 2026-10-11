@@ -17,7 +17,10 @@ export class InputFocus implements PasteDestination {
   async capture(signal: AbortSignal) {
     signal.throwIfAborted();
     const { target, kite } = await this.client.request<{ target: PasteTarget | null; kite: boolean }>({ op: 'foreground', excludePid: this.excludePid }, 3000, signal);
-    return target ?? (kite ? this.previous : null);
+    const candidate = target ?? (kite ? this.previous : null);
+    if (!candidate) return null;
+    const { valid } = await this.client.request<{ valid: boolean }>({ op: 'validate', ...candidate, excludePid: this.excludePid }, 3000, signal);
+    return valid ? candidate : null;
   }
   async restore() { return this.previous ? this.perform('restore', this.previous) : false; }
   paste(target: PasteTarget, signal: AbortSignal) { return this.perform('paste', target, signal); }

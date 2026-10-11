@@ -1,5 +1,7 @@
 # Kite: design
 
+**Implementation update — 11 October 2026:** [The UI/UX redesign plan](ui-ux-review-and-redesign.md) tracks Phases 1–4. Its permission flow supersedes the countdown and “Not now” behavior described in the older UX-20 / UX-22 sections below: one named action, Cancel, Decide later, fresh review, and questions that keep the request waiting. Waiting uses a steady pose. Advanced choices are under Permission options. See [ADR 008](adr/008-approval.md) for the current behavior.
+
 Review date: **30 September 2026**, code baseline `906a434` on `guide-mode`. Work ran from 30 September to 1 October 2026; finished items say so.
 
 This is one document for how Kite looks, moves, and talks. It merges two earlier documents:

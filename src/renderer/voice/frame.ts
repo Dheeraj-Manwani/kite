@@ -48,10 +48,9 @@ export function reactionMotion(now: number, reduced: boolean) {
     result.x = side * 5 * pull; result.tilt = side * 12 * pull; result.tailY = -1.5 * pull; return result;
   }
   if (voiceRuntime.toolPose === 'proposing') {
-    // One soft nudge toward the card as the countdown enters its last 5 s (design.md §K5.3, "Waiting for approval").
-    const left = voiceRuntime.approvalEndsAt - Date.now(), nudge = left < 5000 && left > 4400 ? Math.sin((5000 - left) / 600 * Math.PI) : 0;
-    result.tilt = (voiceRuntime.bubble?.dataset.side === 'left' ? -1 : 1) * (8 + Math.sin(now / 160) * 2 + 7 * nudge); result.y = -2.5 * nudge;
-    result.tailY = 0.2 * Math.sin(now / 150); return result;
+    // A steady pose while a decision waits, with no urgency animation.
+    result.tilt = (voiceRuntime.bubble?.dataset.side === 'left' ? -1 : 1) * 8;
+    return result;
   }
   if (voiceRuntime.toolPose === 'executing' && reaction?.kind !== 'approved') { result.tilt = Math.sin(now / 45) * 4; result.stretch = 1 + Math.sin(now / 90) * .03; return result; }
   if (!reaction) return result;

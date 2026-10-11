@@ -28,16 +28,22 @@ undoMemory:token=>ipcRenderer.invoke('test:memoryUndo',token),onMemoryChanged:cb
 updateSettings:patch=>ipcRenderer.invoke('test:update',patch),hasKey:async()=>true,setKey:async()=>({ok:true}),deleteKey:async()=>({ok:true}),testKey:async()=>({status:'ok'}),refreshModels:async()=>({ok:true}),refreshVoices:async()=>({ok:true}),previewVoice:async()=>({ok:true}),
 onScreenEvent:cb=>subscribe('screen:event',cb),screenHidden:()=>{},markScreen:id=>ipcRenderer.send('test:markScreen',id),screenPrepared:(token,images)=>ipcRenderer.send('test:prepared',token,images),testCapture:async()=>({ok:false}),
 onVoiceEvent:cb=>subscribe('test:voice',cb),reportPlayback:(id,event)=>ipcRenderer.send('test:playback',id,event),stopSpeech:id=>ipcRenderer.send('test:stopSpeech',id),
-onConversationOpen:cb=>subscribe('conversation:open',cb),submitText:text=>ipcRenderer.invoke('test:submitText',text),newConversation:()=>ipcRenderer.invoke('test:newConversation'),continueConversation:id=>ipcRenderer.invoke('test:continueConversation',id),
+onConversationOpen:cb=>subscribe('conversation:open',cb),submitText:(text,approvalId)=>ipcRenderer.invoke('test:submitText',text,approvalId),newConversation:()=>ipcRenderer.invoke('test:newConversation'),continueConversation:id=>ipcRenderer.invoke('test:continueConversation',id),
 approveTool:(id,approved,scope)=>ipcRenderer.invoke('test:approve',scope?{id,approved,scope}:{id,approved}),getToolCalls:async()=>[],onToolCallsChanged:cb=>subscribe('tools:changed',cb),setDryRun:async()=>({ok:true}),rescanApps:async()=>({ok:true}),dismissReminder:()=>{},
+manageApproval:(id,action)=>ipcRenderer.invoke('test:manageApproval',{id,action}),
 onCursorUpdate:cb=>subscribe('cursor:update',cb),onDevPanelToggle:cb=>subscribe('dev:togglePanel',cb),setDevPanelBounds:()=>{},setBubbleBounds:()=>{},onGuideEvent:cb=>subscribe('guide:state',cb),guideControl:action=>ipcRenderer.send('test:guide',action),setGuideBounds:bounds=>ipcRenderer.send('test:guideBounds',bounds),setOverlayInteractive:()=>{},openSettings:()=>{},reportAudioResult:()=>{},submitAudio:async()=>({ok:true}),printRecentMessages:async()=>({ok:true}),copyText:async()=>({ok:true}),
 onBoardEvent:cb=>subscribe('board:state',cb),boardControl:action=>ipcRenderer.send('test:board',action),boardDrawn:(id,key)=>ipcRenderer.send('test:boardDrawn',id,key),setBoardBounds:bounds=>ipcRenderer.send('test:boardBounds',bounds),exportBoard:(action,png,title)=>ipcRenderer.invoke('test:boardExport',action,png,title),demoBoard:async()=>({ok:true}),
 onTaskEvent:cb=>subscribe('task:state',cb),taskControl:action=>ipcRenderer.send('test:task',action),taskChoose:(index,remember)=>ipcRenderer.send('test:taskChoose',index,remember),setTaskBounds:bounds=>ipcRenderer.send('test:taskBounds',bounds)});`);
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
   const windows=[]; const errors=[], reports=[], decisions=[], flights=[], abouts=[], memoryCalls=[], speechStops=[], screenMarks=[];let lastScript='';
-  const typedSends=[], continued=[];let typedId=600, conversationNumber=0, testConversation='live-test', rejectTyped=false;
-  ipcMain.handle('test:submitText',(event,text)=>{
+  const typedSends=[], continued=[], permissionReplies=[], permissionControls=[];let reviewCard, typedId=600, conversationNumber=0, testConversation='live-test', rejectTyped=false;
+  ipcMain.handle('test:manageApproval',(event,request)=>{
+    permissionControls.push(request);reviewCard={...reviewCard,approvalId:request.id+'-'+request.action,state:request.action==='later'?'postponed':'waiting',expiresAt:0};
+    event.sender.send('test:voice',{id:2,type:'tool:approvalRequired',approval:reviewCard});return {ok:true};
+  });
+  ipcMain.handle('test:submitText',(event,text,approvalId)=>{
+    if(approvalId){permissionReplies.push({text,approvalId});event.sender.send('test:voice',{id:2,type:'approval:reply',question:text,text:'The destination is the reviewed Notepad window. Nothing ran.'});return {ok:true};}
     if(rejectTyped)return {ok:false,error:'Couldn’t send. Try again.'};
     typedSends.push(text);const id=++typedId;const send=type=>event.sender.send('test:voice',{id,...type});
     send({type:'text:start'});send({type:'voice:transcript',text});send({type:'conversation:started',conversationId:testConversation});
@@ -345,28 +351,47 @@ app.whenReady().then(async()=>{
     overlay.webContents.send('test:voice',{id:2,type:'tts:stop'});
     overlay.webContents.send('test:voice',{id:2,type:'llm:done'});await delay(100);
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble').getAttribute('aria-hidden')"),'false');
-    const card={approvalId:'test-approval',toolName:'type_text',summary:'Paste "meeting at 5" into Notepad — “Blank test note”?',input:{text:'meeting at 5'},expiresAt:Date.now()+30000,dryRun:false};
+    const card={approvalId:'test-approval',toolName:'type_text',summary:'Paste "meeting at 5" into Notepad — “Blank test note”?',input:{text:'meeting at 5'},expiresAt:0,dryRun:false};reviewCard=card;
     overlay.webContents.send('test:voice',{id:2,type:'tool:approvalRequired',approval:card});await delay(100);
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-summary').textContent"),card.summary);
     // The decision is the first thing in the bubble; the answer before it folds into one line below (UX-23).
     assert.ok(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble .bubble-body').firstElementChild.classList.contains('approval-card')"));
     assert.deepEqual(await overlay.webContents.executeJavaScript("(()=>{const d=document.querySelector('.bubble-earlier');return [d.open,d.querySelector('summary').textContent];})()"),[false,'Streaming without timestamps.']);
     assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-card pre').textContent"),/meeting at 5/);
-    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-countdown').textContent"),/30|29/);
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-countdown')"),null);
     // The primary button names the action; the voice hint follows the user's shortcut.
-    assert.deepEqual(await overlay.webContents.executeJavaScript("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Paste text','Not now']);
+    assert.deepEqual(await overlay.webContents.executeJavaScript("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Paste into Notepad','Cancel']);
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble .sr-only').textContent"),'Kite asks: '+card.summary);
-    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-card').textContent"),/Or hold Ctrl \+ Win and say “yes” or “no”/);
+    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-card').textContent"),/hold Ctrl \+ Win and say “yes”, “no”, or ask a question/);
     // The question is the title; the tool id and arguments wait behind Details; the countdown says what happens (UX-22).
-    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-details summary').textContent"),'Details');
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-details summary').textContent"),'Action details');
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-details code').textContent"),'type_text');
     // Pasting is a sensitive tier: framed, with a line saying what leaves the PC (UX-21).
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-card.sensitive .approval-flow').textContent"),'Pastes into the reviewed window only. Nothing leaves this PC.');
-    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-countdown').textContent"),/Auto-cancels in (30|29) s/);
+    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-waiting').textContent"),/Take your time/);
+    await overlay.webContents.executeJavaScript("(()=>{const input=document.querySelector('#conversation-reply');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'Where will it go?');input.dispatchEvent(new Event('input',{bubbles:true}));})()");await delay(50);
+    await overlay.webContents.executeJavaScript("document.querySelector('.conversation-composer').requestSubmit()");await delay(100);
+    assert.deepEqual(permissionReplies,[{text:'Where will it go?',approvalId:card.approvalId}]);
+    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-replies').textContent"),/Where will it go.*reviewed Notepad/);
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-summary').textContent"),card.summary);
+    await overlay.webContents.executeJavaScript("[...document.querySelectorAll('.approval-card button')].find(b=>b.textContent==='Decide later').click()");await delay(100);
+    assert.deepEqual(permissionControls.at(-1),{id:card.approvalId,action:'later'});
+    assert.equal(await overlay.webContents.executeJavaScript("getComputedStyle(document.querySelector('.bubble-body')).display"),'none','postponed action rests in a compact handle');
+    await overlay.webContents.executeJavaScript("[...document.querySelectorAll('.bubble-header button')].find(b=>b.textContent==='Show waiting action').click()");await delay(50);
+    assert.deepEqual(await overlay.webContents.executeJavaScript("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Review again','Cancel']);
+    await overlay.webContents.executeJavaScript("document.querySelector('.approval-buttons .primary').click()");await delay(100);
+    assert.equal(permissionControls.at(-1).action,'review');assert.equal(decisions.length,0,'review never approves');
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.bubble-body').scrollTop"),0,'fresh review brings the action into view');
+    fs.writeFileSync(path.join(temporary,'approval-ready.png'),(await overlay.webContents.capturePage()).toPNG());
+    overlay.webContents.send('test:voice',{id:2,type:'tool:approvalRequired',approval:{...reviewCard,approvalId:'failed-review',state:'postponed',reviewError:'Couldn’t check this action. Nothing ran.'}});await delay(50);
+    assert.notEqual(await overlay.webContents.executeJavaScript("getComputedStyle(document.querySelector('.bubble-body')).display"),'none','a failed review keeps its explanation visible');
+    assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-error').textContent"),/Nothing ran/);
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-buttons .primary').textContent"),'Review again');
+    overlay.webContents.send('test:voice',{id:2,type:'tool:approvalRequired',approval:reviewCard});await delay(50);
     // The bubble's tail is aimed at the kite (UX-13).
     assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble').style.getPropertyValue('--tail-y')"),/^\d+px$/);
     await overlay.webContents.executeJavaScript("document.querySelector('.approval-buttons button').click()");await delay(100);
-    assert.deepEqual(decisions,[{id:card.approvalId,approved:true}]);
+    assert.deepEqual(decisions,[{id:reviewCard.approvalId,approved:true}]);
     overlay.webContents.send('test:voice',{id:2,type:'tool:decision',approval:card,decision:'approved'});await delay(50);
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-card')===null"),true);
     overlay.webContents.send('test:voice',{id:2,type:'tool:approvalRequired',approval:{...card,approvalId:'second'}});await delay(50);
@@ -582,16 +607,18 @@ app.whenReady().then(async()=>{
     overlay.webContents.send('test:voice',{id:300,type:'model:changed',text:'Preview'});await delay(50);
     const taskCard={approvalId:'task-approval',toolName:'do_task',summary:'Let me do this in Notepad: "Write a haiku"? I\'ll click and type in Notepad only, never move your mouse, ask before anything that sends, deletes, buys, or submits, and stop after 15 steps.',input:{goal:'Write a haiku',app:'Notepad'},expiresAt:Date.now()+30000,dryRun:false};
     overlay.webContents.send('test:voice',{id:300,type:'tool:approvalRequired',approval:taskCard});await delay(100);
-    assert.deepEqual(await js("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Start','Hands-off for this job','Step by step','Not now']);
-    assert.match(await js("document.querySelector('.approval-card').textContent"),/“Start” follows your Balanced permissions/);
-    await js("[...document.querySelectorAll('.approval-buttons button')].find(b=>b.textContent==='Step by step').click()");await delay(100);
+    assert.deepEqual(await js("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Start task','Cancel']);
+    assert.match(await js("document.querySelector('.approval-card').textContent"),/Start task follows your Balanced permissions/);
+    assert.equal(await js("document.querySelector('.approval-options').open"),false);
+    await js("document.querySelector('.approval-options summary').click()");
+    await js("[...document.querySelectorAll('.approval-options button')].find(b=>b.textContent==='Start step by step').click()");await delay(100);
     assert.deepEqual(decisions.at(-1),{id:'task-approval',approved:true,scope:'once'});
     overlay.webContents.send('test:voice',{id:300,type:'tool:decision',approval:taskCard,decision:'approved'});overlay.webContents.send('test:voice',{id:300,type:'voice:aborted'});await delay(100);
     // "Order my protein again" (phase 5): the reorder card is the one question; it names the order, its price and the checkout plan.
     const reorderCard={approvalId:'reorder-approval',toolName:'reorder',summary:'Same as last time: Sunfold Whey Protein, 60 sachets, Unflavoured, about ₹2,149, from shop.example.in, to your Home address? I’ll check out like last time, paying by Cash on delivery, and ask again only if the cart or the price has changed.',input:{about:'my protein'},expiresAt:Date.now()+30000,dryRun:false};
     overlay.webContents.send('test:voice',{id:301,type:'model:changed',text:'Preview'});await delay(50);
     overlay.webContents.send('test:voice',{id:301,type:'tool:approvalRequired',approval:reorderCard});await delay(100);
-    assert.deepEqual(await js("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Order again','Not now']);
+    assert.deepEqual(await js("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Order again','Cancel']);
     assert.match(await js("document.querySelector('.approval-flow').textContent"),/store’s pages to .*Your saved details stay on this PC\./);
     fs.writeFileSync(path.join(temporary,'reorder.png'),(await overlay.webContents.capturePage()).toPNG());
     await js("document.querySelector('.approval-buttons button').click()");await delay(100);
@@ -608,13 +635,18 @@ app.whenReady().then(async()=>{
     assert.ok(!(taskRect.x<260&&taskRect.x+taskRect.width>200&&taskRect.y<324&&taskRect.y+taskRect.height>300),'the card never covers the control');
     assert.ok(taskBounds.some(b=>b&&b.width>200),'task card bounds reported for hit testing');
     fs.writeFileSync(path.join(temporary,'task.png'),(await overlay.webContents.capturePage()).toPNG());
-    await js("[...document.querySelectorAll('.task-approval button')].find(b=>b.textContent==='Allow the rest').click()");
-    await js("[...document.querySelectorAll('.task-approval button')].find(b=>b.textContent==='No').click()");
+    assert.equal(await js("document.querySelector('.task-permission-options').open"),false);
+    assert.deepEqual(await js("[...document.querySelectorAll('.task-approval button')].map(b=>b.textContent)"),['Click “Save” button','Skip step']);
+    await js("document.querySelector('.task-permission-options summary').click()");
+    await js("document.querySelector('.task-permission-options > button').click()");
+    await js("[...document.querySelectorAll('.task-approval button')].find(b=>b.textContent==='Skip step').click()");
     await js("document.querySelector('.task-stop').click()");
     assert.deepEqual(taskActions,['allowAll','skip','stop']);
     overlay.webContents.send('task:state',{...taskView,status:'approval',scope:'task',risk:'“Delete” button may delete or overwrite something that can’t be undone.',message:'“Delete” button may delete or overwrite something that can’t be undone.',action:'Click “Delete” button',
       ask:{category:'delete',label:'Delete or overwrite',place:'notepad',always:true}});await delay(100);
-    assert.deepEqual(await js("[...document.querySelectorAll('.task-approval button')].map(b=>b.textContent)"),['Yes','No'],'risky steps offer no blanket approval');
+    assert.deepEqual(await js("[...document.querySelectorAll('.task-approval button')].map(b=>b.textContent)"),['Click “Delete” button','Skip step'],'risky steps offer no blanket approval');
+    assert.equal(await js("document.querySelector('.task-permission-options').open"),false);
+    await js("document.querySelector('.task-permission-options summary').click()");
     // Always and Never remember the answer here (the app or site) or everywhere (ADR 014).
     assert.deepEqual(await js("[...document.querySelectorAll('.task-remember button')].map(b=>b.textContent)"),['Always','Never']);
     assert.deepEqual(await js("[...document.querySelectorAll('.task-remember option')].map(o=>o.textContent)"),['on notepad','everywhere']);
@@ -662,12 +694,12 @@ app.whenReady().then(async()=>{
     overlay.webContents.send('task:state',{...taskView,app:'Microsoft Edge',status:'approval',scope:'task',budget:45,action:'Click “Place order” button',risk:'This may spend money: the total here is ₹2,169.',
       message:'Place the order for ₹2,169?',ask:null,job:{...checkoutJob,choices:null,remember:null,order}});await delay(150);
     assert.deepEqual(await js("[...document.querySelectorAll('.task-order dt')].map(d=>d.textContent+': '+d.nextElementSibling.textContent)"),['Total: ₹2,169','Deliver to: Asha K, Flat 12, Baner Road, Pune 411045','Payment: UPI','Delivery: Standard delivery']);
-    assert.deepEqual(await js("[...document.querySelectorAll('.task-approval button')].map(b=>b.textContent)"),['Place order','No']);
+    assert.deepEqual(await js("[...document.querySelectorAll('.task-approval button')].map(b=>b.textContent)"),['Place order','Skip step']);
     assert.equal(await js("document.querySelector('.task-remember')"),null,'no Always for placing an order');
     fs.writeFileSync(path.join(temporary,'task-order.png'),(await overlay.webContents.capturePage()).toPNG());
     overlay.webContents.send('task:state',{...taskView,app:'Microsoft Edge',status:'waiting',action:null,target:null,budget:45,message:'Approve the payment request in your UPI app. I’ll wait.',job:{...checkoutJob,choices:null,remember:null}});await delay(150);
     assert.match(await js("document.querySelector('.task-card').textContent"),/Your turn · Microsoft Edge.*Approve the payment request in your UPI app/);
-    assert.deepEqual(await js("[...document.querySelectorAll('.task-actions button')].map(b=>b.textContent)"),['I’ve paid','Stop']);
+    assert.deepEqual(await js("[...document.querySelectorAll('.task-actions button')].map(b=>b.textContent)"),['I’ve paid','Stop task']);
     await js("[...document.querySelectorAll('.task-actions button')].find(b=>b.textContent==='I’ve paid').click()");await delay(30);
     assert.equal(taskActions.at(-1),'resume');
     overlay.webContents.send('task:state',null);await delay(100);
@@ -878,7 +910,7 @@ app.whenReady().then(async()=>{
     overlay.webContents.send('conversation:open',{id:null,messages:[],reason:'deleted'});await delay(100);
     assert.equal(await js("document.querySelector('.speech-bubble').getAttribute('aria-hidden')"),'true','history deletion removes retained chat and drafts');
     assert.deepEqual(errors.filter(e=>!e.includes('NotAllowedError')),[]);
-    console.log('PASS settings, model IPC, Web Audio, timestamp reveal, hover, interrupt, approval arguments/countdown/approve/deny, scaled JPEGs, tap ring, annotation pointer capture/limits/fade, capture hiding, guide ring/card/flight/controls, whiteboard drawing/pen/highlight/export/controls, task approval scopes/card/ring/pointing/controls. Screenshots: '+temporary);
+    console.log('PASS settings, model IPC, Web Audio, timestamp reveal, hover, interrupt, approval questions/postpone/review/approve/cancel, scaled JPEGs, tap ring, annotation pointer capture/limits/fade, capture hiding, guide ring/card/flight/controls, whiteboard drawing/pen/highlight/export/controls, task approval scopes/card/ring/pointing/controls. Screenshots: '+temporary);
   } catch(error) {console.error(error);console.error('Last script:',lastScript,'Renderer errors:',errors);process.exitCode=1;}
   finally {windows.forEach(w=>{if(!w.isDestroyed())w.destroy();});app.exit(process.exitCode||0);}
 });

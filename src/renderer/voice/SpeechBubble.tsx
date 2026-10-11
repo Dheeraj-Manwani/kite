@@ -11,7 +11,7 @@ import { MarkdownView } from './MarkdownView';
 import { earcon } from './earcons';
 import { modelLabel, useSettings } from '../hooks/useSettings';
 import { AlertIcon, BusyDots, ChevronIcon, CopyIcon, HistoryIcon, SetupIcon, Working } from '../icons';
-interface Bubble { id: number; visible: boolean; transcript: string; text: string; streaming: boolean; settings: boolean; fallback: string; vision?: string; attachment?: import('../../shared/vision').ScreenAttachment; voiceStatus: string; approval?: Card; toolStatus?: string; alarm?: boolean; quiet?: boolean; compact?: boolean; turn?: boolean; status?: Status; error?: { title: string; text: string; setup?: boolean } }
+interface Bubble { id: number; visible: boolean; transcript: string; text: string; streaming: boolean; settings: boolean; fallback: string; vision?: string; attachment?: import('../../shared/vision').ScreenAttachment; voiceStatus: string; approval?: Card; approvalReplies?: { question: string; answer: string }[]; toolStatus?: string; alarm?: boolean; quiet?: boolean; compact?: boolean; turn?: boolean; status?: Status; error?: { title: string; text: string; setup?: boolean } }
 interface PastTurn { key: string; question: string; answer: string; error?: string; model?: string; attachment?: import('../../shared/vision').ScreenAttachment }
 type Status = 'listening' | 'thinking';
 /** An answer's first line as plain words, for the folded answer below a decision (UX-23). */
@@ -76,8 +76,9 @@ export function SpeechBubble() {
     const current = state.current;
     if (current.turn && !current.quiet && (current.transcript || current.text)) {
       const key = `live-${current.id}`;
-      setPast([...past.current.filter(turn => turn.key !== key), { key, question: current.transcript, answer: current.text, error: current.error?.text, model: current.fallback || current.vision,
-        attachment: current.attachment && { ...current.attachment, preview: undefined } }]);
+      setPast([...past.current.filter(turn => turn.key !== key && !turn.key.startsWith(`permission-${current.id}-`)), { key, question: current.transcript, answer: current.text, error: current.error?.text, model: current.fallback || current.vision,
+        attachment: current.attachment && { ...current.attachment, preview: undefined } },
+        ...(current.approvalReplies ?? []).map((reply, i) => ({ key: `permission-${current.id}-${i}`, question: reply.question, answer: reply.answer }))]);
     }
   };
   const close = () => { dismissed.current = true; stopSpeech.current(); update({ ...state.current, visible: false }); window.kite.releaseOverlay(); };
@@ -91,12 +92,13 @@ export function SpeechBubble() {
     if (value) window.kite.releaseOverlay();
   };
   const busy = bubble.streaming || !!bubble.status || !!bubble.approval;
+  const canReply = !!bubble.approval && bubble.approval.state !== 'reviewing' && !bubble.status;
   const send = async () => {
-    const text = draftRef.current.trim(); if (!text || sending || busy) return;
+    const text = draftRef.current.trim(); if (!text || sending || (busy && !canReply)) return;
     const generation = anchor.current;
     setSending(true); setComposerError('');
     try {
-      const result = await window.kite.submitText(text);
+      const result = await window.kite.submitText(text, state.current.approval?.approvalId);
       if (generation === anchor.current) {
         if (result.ok) { if (draftRef.current.trim() === text) changeDraft(''); followScroll.current = true; }
         else setComposerError(result.error ?? 'Couldn’t send. Your draft is still here.');
@@ -173,7 +175,7 @@ export function SpeechBubble() {
         void player.warm().catch((): void => undefined); return;
       }
       if (event.type === 'approval:resume') {
-        setPast(past.current.filter(turn => turn.key !== `live-${event.id}`));
+        setPast(past.current.filter(turn => turn.key !== `live-${event.id}` && !turn.key.startsWith(`permission-${event.id}-`)));
         recorder.cancel(); reset(event.id); update({ ...(suspendedBubble.current ?? empty), id: event.id, visible: true, status: undefined, text: event.text ?? '' });
         // The card is back, so the kite leans toward it again.
         if (state.current.approval) voiceRuntime.toolPose = 'proposing';
@@ -204,10 +206,16 @@ export function SpeechBubble() {
         case 'tts:error': player.stop(); speaking = false; playbackDone = true; setSpeakingNow(false); update({ ...state.current, voiceStatus: event.text ?? 'Voice unavailable · text only' }); complete(); break;
         case 'voice:muted': voiceRuntime.mutedUntil = performance.now() + 1500; break;
         case 'voice:metrics': break;
-        case 'tool:approvalRequired':
-          minimize(false); dismissed.current = false;
-          expires.current = Infinity; remaining.current = Infinity; voiceRuntime.toolPose = 'proposing'; voiceRuntime.approvalEndsAt = event.approval?.expiresAt ?? 0;
-          update({ ...state.current, visible: true, approval: event.approval, toolStatus: '' }); react('proposing'); earcon('approval'); break;
+        case 'tool:approvalRequired': {
+          const changed = state.current.approval?.approvalId !== event.approval?.approvalId;
+          conversationMode.current = true;
+          minimize(event.approval?.state === 'postponed' && !event.approval.reviewError); dismissed.current = false;
+          expires.current = Infinity; remaining.current = Infinity; voiceRuntime.toolPose = event.approval?.state === 'postponed' ? null : 'proposing';
+          update({ ...state.current, visible: true, status: undefined, streaming: false, approval: event.approval, toolStatus: '' });
+          if (changed && event.approval?.state !== 'postponed' && event.approval?.state !== 'reviewing') { react('proposing'); earcon('approval'); } break;
+        }
+        case 'approval:reply':
+          update({ ...state.current, visible: true, status: undefined, approvalReplies: [...(state.current.approvalReplies ?? []), { question: event.question ?? '', answer: event.text ?? '' }].slice(-12) }); break;
         case 'tool:decision':
           voiceRuntime.toolPose = null; update({ ...state.current, approval: undefined,
             toolStatus: event.decision === 'approved' ? 'On it…' : event.decision === 'timeout' ? 'Timed out. Nothing ran.' : 'Okay, cancelled.' });
@@ -277,8 +285,11 @@ export function SpeechBubble() {
       voiceRuntime.tickAudio = null; voiceRuntime.bubble = null; voiceRuntime.hover = false; runtime.speechLevel = 0; window.kite.setBubbleBounds(null);
     };
   }, []);
-  useEffect(() => { if (followScroll.current && body.current) body.current.scrollTop = body.current.scrollHeight; }, [bubble.text, bubble.transcript, bubble.status, turns.length]);
-  // Esc closes the bubble while Kite's controls have focus; a pending approval stays until it is answered or times out.
+  useEffect(() => { if (followScroll.current && body.current) body.current.scrollTop = body.current.scrollHeight; }, [bubble.text, bubble.transcript, bubble.status, bubble.approvalReplies?.length, turns.length]);
+  useEffect(() => {
+    if (bubble.approval && bubble.approval.state !== 'postponed' && body.current) { followScroll.current = false; body.current.scrollTop = 0; }
+  }, [bubble.approval?.approvalId]);
+  // A pending decision is answered or deliberately postponed before closing the panel.
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing && state.current.visible && !state.current.approval && !state.current.alarm) close(); };
     window.addEventListener('keydown', escape);
@@ -312,12 +323,12 @@ export function SpeechBubble() {
     className={`speech-bubble ${bubble.visible ? 'visible' : ''} ${bubble.compact || pill || minimized ? 'compact' : ''} ${reading ? 'reading' : ''} ${expanded ? 'expanded' : ''} ${minimized ? 'minimized' : ''}`}
     inert={!bubble.visible} aria-hidden={!bubble.visible} onPointerEnter={() => hover(true)} onPointerLeave={() => hover(false)}>
     {reading && <div className="bubble-header">
-      {minimized ? <button className="ghost" onClick={() => minimize(false)}>Show answer</button> : <>
+      {minimized ? <button className="ghost" onClick={() => minimize(false)}>{bubble.approval ? 'Show waiting action' : 'Show answer'}</button> : <>
         <strong>{bubble.approval ? 'Your permission' : conversationMode.current ? 'Kite conversation' : 'Kite answer'}</strong>
         <button className="ghost" onClick={() => { if (element.current) { element.current.style.width = ''; element.current.style.height = ''; } setExpanded(!expanded); }} aria-pressed={expanded}>{expanded ? 'Collapse' : 'Expand'}</button>
-        <button className="ghost" disabled={!!bubble.approval || !!bubble.alarm} onClick={() => minimize(true)}>Minimize</button>
+        <button className="ghost" disabled={(!!bubble.approval && bubble.approval.state !== 'postponed') || !!bubble.alarm} onClick={() => minimize(true)}>Minimize</button>
       </>}
-      <button className="ghost" disabled={!!bubble.approval || !!bubble.alarm} onClick={close}>Close</button>
+      <button className="ghost" disabled={(!!bubble.approval && bubble.approval.state !== 'postponed') || !!bubble.alarm} onClick={close}>Close</button>
     </div>}
     <div ref={body} className="bubble-body" onWheel={event => { if (event.deltaY < 0) followScroll.current = false; }} onPointerDown={() => { followScroll.current = false; }}
       onScroll={event => { const node = event.currentTarget; followScroll.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40; }}>{pill ? <StatusLine status={pill} /> : <>
@@ -337,6 +348,10 @@ export function SpeechBubble() {
       {bubble.transcript && <div className="bubble-transcript conversation-question"><span>You</span>{bubble.transcript}</div>}
       {(bubble.text || bubble.streaming) && <div className="bubble-reply">{bubble.turn && <span className="conversation-speaker">Kite</span>}<MarkdownView text={bubble.text} />{bubble.streaming && <BusyDots />}</div>}
     </>}
+    {!!bubble.approvalReplies?.length && <div className="approval-replies" aria-label="Permission questions in this conversation">{bubble.approvalReplies.map((reply, i) => <section className="conversation-turn" key={i}>
+      <div className="conversation-question"><span>You</span>{reply.question}</div>
+      <div className="conversation-answer"><span className="conversation-speaker">Kite</span><p>{reply.answer}</p></div>
+    </section>)}</div>}
     {bubble.error && <div className={`bubble-error${bubble.error.setup ? ' setup' : ''}`} role="alert">
       <strong>{bubble.error.setup ? <SetupIcon /> : <AlertIcon />}{bubble.error.title}</strong><p>{bubble.error.text}</p></div>}
     {bubble.toolStatus && <div className="bubble-tool-status" role="status"><Working text={bubble.toolStatus} /></div>}
@@ -357,12 +372,12 @@ export function SpeechBubble() {
       <button className="ghost icon-button" aria-label="Open in History" title="Open in History" onClick={() => window.kite.openView('history')}><HistoryIcon /></button>
     </div>}
     {reading && conversationMode.current && !minimized && <form className="conversation-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
-      <label htmlFor="conversation-reply">Ask or follow up</label>
-      <textarea ref={input} id="conversation-reply" rows={2} maxLength={8000} value={draft} placeholder="Ask or follow up…"
+      <label htmlFor="conversation-reply">{bubble.approval ? 'Ask about this action or tell Kite what to change' : 'Ask or follow up'}</label>
+      <textarea ref={input} id="conversation-reply" rows={2} maxLength={8000} value={draft} placeholder={bubble.approval ? 'For example: Where will this go?' : 'Ask or follow up…'}
         onPointerDown={() => window.kite.focusOverlay()} onChange={event => changeDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
-      <div className="composer-actions"><small>{bubble.approval ? 'Answer the permission card above first.' : busy ? 'You can write your next question while Kite works.' : 'Enter to send · Shift + Enter for a new line'}</small>
-        <button className="primary" type="submit" disabled={sending || busy || !draft.trim()}>Send</button></div>
+      <div className="composer-actions"><small>{bubble.approval ? 'Questions keep the action waiting. Changes need a new approval.' : busy ? 'You can write your next question while Kite works.' : 'Enter to send · Shift + Enter for a new line'}</small>
+        <button className="primary" type="submit" disabled={sending || (busy && !canReply) || !draft.trim()}>Send</button></div>
       {composerError && <p role="alert" className="composer-error">{composerError}</p>}
       <button className="ghost new-conversation" type="button" disabled={sending || busy} onClick={() => { void window.kite.newConversation().then(result => { if (!result.ok) setComposerError(result.error ?? 'Couldn’t start a conversation.'); }).catch(() => setComposerError('Couldn’t start a conversation.')); }}>New conversation</button>
     </form>}

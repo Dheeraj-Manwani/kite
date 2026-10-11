@@ -57,6 +57,8 @@ namespace KiteFocus {
               else reply["target"]=new Dictionary<string,object>{{"hwnd",h.ToInt64()},{"pid",pid},{"title",Title(h)},{"process",Process.GetProcessById((int)pid).ProcessName}};
             } else {
               IntPtr h=new IntPtr(Convert.ToInt64(r["hwnd"])); int pid=Convert.ToInt32(r["pid"]); string title=(string)r["title"];
+              if(op=="validate") reply["valid"]=Matches(h,pid,title,own);
+              else {
               bool active=Activate(h,pid,title,own);
               if(op=="paste"&&active) {
                 foreach(int k in new[]{0x10,0x11,0x12,0x5B,0x5C}) if((GetAsyncKeyState(k)&0x8000)!=0) active=false;
@@ -66,6 +68,7 @@ namespace KiteFocus {
                 } else active=false;
               } else if(op!="restore"&&op!="paste") throw new ArgumentException();
               reply["active"]=active;
+              }
             }
           }
           reply["ok"]=true;

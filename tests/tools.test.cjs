@@ -46,7 +46,11 @@ test('URLs reject unsafe schemes, credentials, malformed values and extra argume
 test('approval classifier exact affirmatives, negatives and changed instructions',()=>{
   for(const s of ['yes','Yeah!','sure','do it','go ahead','okay','yes please.']) assert.equal(classifyApproval(s),'approve');
   for(const s of ['no','nope','cancel','stop',"don't",'don’t.']) assert.equal(classifyApproval(s),'deny');
-  for(const s of ['no, open Firefox instead','yes and delete it','not sure','','okay open Chrome']) assert.equal(classifyApproval(s),'new-request');
+  for(const s of ['no, open Firefox instead','yes and delete it','okay open Chrome','can you use Word instead?']) assert.equal(classifyApproval(s),'change');
+  for(const s of ['where will it go?','why?','what will you do?']) assert.equal(classifyApproval(s),'question');
+  for(const s of ['not sure','','hmm','maybe','I am not sure what to use','not sure, maybe another app']) assert.equal(classifyApproval(s),'ambiguous');
+  assert.equal(classifyApproval('new task: open Chrome'),'new-request');
+  assert.equal(classifyApproval('not now'),'later');assert.equal(classifyApproval('review again'),'review');
   assert.equal(needsApproval({name:'x',kind:'action'},{defaults:{info:false,action:true},tools:{x:false}}),false);
 });
 test('app aliases, fuzzy match, weak and ambiguous results never guess',async()=>{
@@ -83,6 +87,17 @@ test('paste approval names and binds the destination; execution rechecks after w
 test('a paste without a known destination never asks for generic approval or runs',async()=>{
   const tool=impl('type_text').typeText({read:()=>assert.fail(),writeText:()=>assert.fail(),write:()=>assert.fail(),clear:()=>assert.fail()},{capture:async()=>null,paste:async()=>assert.fail()});
   const h=harness('approved',false,[tool]);assert.equal(await h.session.approve('missing','type_text',{text:'Hello'},true),false);assert.equal(h.cards.length,0);assert.equal(h.rows[0].result.ok,false);
+});
+test('a postponed tool reviews the current destination, updates its audit, and only executes after fresh approval',async()=>{
+  let target={hwnd:12,pid:34,title:'Window A',process:'Test editor'};const pasted=[],rows=[],cards=[];
+  const tool=impl('type_text').typeText({read:async()=>[],writeText:async()=>{},clear:async()=>{},write:async()=>{}},{capture:async()=>target,paste:async reviewed=>{pasted.push(reviewed);return true;}});
+  const broker=new ApprovalBroker(card=>cards.push(card),()=>{}),abort=new AbortController();
+  const session=new ToolSession({definitions:[tool],broker,audit:{beginTool:()=>{rows.push({});return 1;},updateToolSummary:(_id,summary)=>rows[0].summary=summary,finishTool:()=>{}},context:{dryRun:false,signal:abort.signal},messageId:1,activity:()=>{},changed:()=>{},event:()=>{}});
+  const approval=session.approve('paste','type_text',{text:'Fixture'},true);await new Promise(r=>setImmediate(r));const old=broker.current.approvalId;
+  broker.later(old);target={hwnd:56,pid:78,title:'Window B',process:'Other editor'};
+  assert.equal(await broker.review(broker.current.approvalId),true);assert.match(rows[0].summary,/Other editor.*Window B/);assert.deepEqual(pasted,[]);
+  assert.equal(broker.decide(old,true),false);broker.decide(broker.current.approvalId,true);assert.equal(await approval,true);
+  assert.equal((await session.tools().type_text.execute({text:'Fixture'},{toolCallId:'paste'})).ok,true);assert.deepEqual(pasted,[target]);session.close();
 });
 test('note names stay inside folder and never overwrite; clipboard truncates and searches encode query',async()=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'kite-tools-'));const opened=[];

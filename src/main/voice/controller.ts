@@ -1,6 +1,7 @@
 import { asksForScreen, markInstruction, type Stroke, type VisionTurn } from '../../shared/vision';
 import type { ApprovalCard, ToolDecision, Reminder, AppSettings, ModelEntry, ModelSelection, ProviderId, Timing, VoiceEvent } from '../../shared/types';
 import { classifyApproval, ApprovalBroker } from '../tools/approval';
+import { explainApproval } from '../../shared/approval';
 import type { ToolSession } from '../tools/registry';
 import { Conversation, ChatMessage } from '../ai/conversation';
 import { friendlyError, MissingKeyError } from './errors';
@@ -44,6 +45,7 @@ interface Interaction {
   llmDone: boolean; playbackDone: boolean; speaking: boolean; speechStopped?: boolean; ttsStartedAt?: number; announcement?: boolean;
   /** The reply's speech is complete although the model is still working (it went on to write a streamed lesson). */
   voiceClosed?: boolean;
+  approvalPresented?: boolean; approvalContext?: string; approvalReplyId?: string;
   /** Announcements only: lifecycle callbacks and how the line ended. */
   hooks?: AnnounceHooks; heard?: boolean; failed?: boolean; settled?: boolean;
 }
@@ -68,17 +70,27 @@ export class VoiceController {
     this.preview(reminder.label, false, reminder.id);
   }
   decideApproval(id: string, approved: boolean, scope?: import('../../shared/agent').TaskScope) { return !this.suspended && !!this.deps.approvals?.decide(id, approved, scope); }
+  async manageApproval(id: string, action: 'later' | 'review') {
+    if (this.suspended) return false;
+    return action === 'later' ? !!this.deps.approvals?.later(id) : !!await this.deps.approvals?.review(id);
+  }
   dismissReminder() { if (this.active?.reminder) this.cancel(); }
   presentApproval(card: ApprovalCard) {
-    const job = this.active; if (!job) return;
+    const job = this.suspended ?? this.active; if (!job) return;
     this.deps.tts?.cancel(); job.speaking = false;
+    clearTimeout(job.timeout);
     this.emit('tool:approvalRequired', job, { approval: card });
+    if (this.suspended || job.approvalPresented || card.state !== 'waiting') return;
+    job.approvalPresented = true;
     this.beginSpeech(job); if (job.speaking) { this.deps.tts.push(job.id, card.summary); this.deps.tts.finish(job.id); }
   }
   approvalDecision(card: ApprovalCard, decision: ToolDecision) {
     const job = this.suspended ?? this.active; if (!job) return;
     this.deps.tts?.cancel(); job.speaking = false; job.playbackDone = true; job.speechStarted = false;
     this.emit('tool:decision', job, { approval: card, decision });
+    job.approvalPresented = false;
+    clearTimeout(job.timeout);
+    if (!job.controller.signal.aborted) job.timeout = setTimeout(() => this.cancel('voice:aborted'), 180000);
     // A timed-out voice confirmation cannot authorize a different or later action.
     if (this.suspended && decision === 'timeout') this.cancel('voice:aborted');
   }
@@ -139,7 +151,7 @@ export class VoiceController {
     // The user is taking over; the guide re-announces only on its next change.
     this.dropPending();
     const job: Interaction = { id: ++this.sequence, phase: 'listening', controller: new AbortController(),
-      releasedAt: 0, timing: { transcribeMs: 0, firstTokenMs: 0, totalMs: 0 }, text: '', approvalReply: !!this.suspended, saved: false, llmDone: false, playbackDone: true, speaking: false };
+      releasedAt: 0, timing: { transcribeMs: 0, firstTokenMs: 0, totalMs: 0 }, text: '', approvalReply: !!this.suspended, approvalReplyId: this.suspended ? pending?.approvalId : undefined, saved: false, llmDone: false, playbackDone: true, speaking: false };
     this.active = job; this.deps.setEscape(true, () => this.cancel('voice:aborted'));
     job.timeout = setTimeout(() => this.cancel('ptt:cancel'), 60000);
     this.emit('ptt:start', job);
@@ -270,12 +282,38 @@ export class VoiceController {
       : { title: 'I couldn’t record your microphone', text: 'Check the input device, then try again.' });
     if (job.approvalReply) this.cancel('voice:aborted'); else { job.controller.abort(); this.finish(job); }
   }
-  canSubmitText() { return !this.closing && !this.suspended && !this.deps.approvals?.current && (!this.active || this.active.llmDone); }
-  async submitText(text: string, marks: string[] = []) {
+  canSubmitText(approvalId?: unknown) {
+    const pending = this.deps.approvals?.current;
+    return !this.closing && !this.suspended && (pending ? pending.approvalId === approvalId && pending.state !== 'reviewing' : approvalId === undefined && (!this.active || this.active.llmDone));
+  }
+  private async replyToApproval(text: string) {
+    const card = this.deps.approvals?.current, job = this.active;
+    if (!card || !job) return;
+    const decision = classifyApproval(text);
+    if (decision === 'approve' || decision === 'deny') {
+      if (!this.deps.approvals.decide(card.approvalId, decision === 'approve')) this.emit('approval:reply', job, { question: text, text: 'Review this waiting action again before approving it.' });
+      return;
+    }
+    if (decision === 'later' || decision === 'review') { await this.manageApproval(card.approvalId, decision === 'later' ? 'later' : 'review'); return; }
+    if (decision === 'change' || decision === 'new-request') {
+      const context = decision === 'change' ? `The user is revising this cancelled proposal: ${card.summary}\nThe latest message is their change. Prepare a revised action and obtain a new approval. No earlier approval carries over.` : undefined;
+      this.cancel('voice:aborted'); await this.submitText(text, [], context); return;
+    }
+    const answer = explainApproval(card, text);
+    if (job.session) {
+      this.deps.history.addMessage(job.session, 'user', text, job.timing);
+      this.deps.history.addMessage(job.session, 'assistant', answer, job.timing);
+      this.deps.conversation.add({ role: 'user', content: text }, Date.now());
+      this.deps.conversation.add({ role: 'assistant', content: answer }, Date.now());
+    }
+    this.emit('approval:reply', job, { question: text, text: answer });
+  }
+  async submitText(text: string, marks: string[] = [], approvalContext?: string) {
     if (this.closing) return;
+    if (this.deps.approvals?.current && !this.suspended) { await this.replyToApproval(text.trim()); return; }
     this.cancel();
     const job: Interaction = { id: ++this.sequence, phase: 'awaiting', controller: new AbortController(), releasedAt: this.now(),
-      timing: { transcribeMs: 0, firstTokenMs: 0, totalMs: 0 }, text: '', saved: false, llmDone: false, playbackDone: true, speaking: false };
+      timing: { transcribeMs: 0, firstTokenMs: 0, totalMs: 0 }, text: '', saved: false, llmDone: false, playbackDone: true, speaking: false, approvalContext };
     this.active = job; this.deps.setEscape(true, () => this.cancel('voice:aborted')); this.emit('text:start', job);
     await this.submit(job.id, new ArrayBuffer(0), [], marks, text);
   }
@@ -305,14 +343,11 @@ export class VoiceController {
         const parent = this.suspended; const pending = this.deps.approvals?.current;
         this.suspended = undefined;
         if (parent && pending) {
-          const decision = classifyApproval(text);
-          if (decision !== 'new-request') {
-            clearTimeout(job.timeout); this.active = parent;
-            parent.timeout = setTimeout(() => this.cancel('voice:aborted'), 180000);
-            this.emit('approval:resume', parent, { text: parent.text });
-            this.deps.approvals.decide(pending.approvalId, decision === 'approve'); return;
-          }
-          parent.controller.abort(); parent.tools?.close(); this.save(parent, true);
+          clearTimeout(job.timeout); job.controller.abort(); this.active = parent;
+          this.emit('approval:resume', parent, { text: parent.text });
+          this.emit('tool:approvalRequired', parent, { approval: pending });
+          if (pending.approvalId !== job.approvalReplyId) { this.emit('approval:reply', parent, { question: text, text: 'This request changed while you were speaking. Review the current card before deciding.' }); return; }
+          await this.replyToApproval(text); return;
         }
         job.approvalReply = false;
       }
@@ -362,7 +397,7 @@ export class VoiceController {
           if (!job.speechStarted) { if (this.aside || job.voiceClosed) job.speechStarted = true; else this.beginSpeech(job, settings); }
           job.text += delta; this.emit('llm:delta', job, { text: delta });
           if (job.speaking && !job.voiceClosed) this.deps.tts.push(job.id, delta);
-        }, job.model, job.tools, this.deps.guide?.context());
+        }, job.model, job.tools, [this.deps.guide?.context(), job.approvalContext].filter(Boolean).join('\n') || undefined);
       };
       const answer = await withFallback(run, run, () => !!job.text || !!job.toolsStarted, !!settings?.fallbackEnabled, job.controller.signal, () => {
         usedModelCalls = job.tools?.modelCalls ?? 0; job.tools?.close(); job.tools = undefined; job.model = describe(settings.fallback); selectVision(); this.emit('model:fallback', job, { text: job.model.label });

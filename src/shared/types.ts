@@ -26,15 +26,16 @@ export interface Timing { captureMs?: number; transcribeMs: number; firstTokenMs
 export type VoiceEventType = 'ptt:start' | 'ptt:stop' | 'ptt:cancel' | 'ptt:tooShort' | 'text:start' | 'conversation:started'
   | 'voice:thinking' | 'voice:transcript' | 'voice:empty' | 'voice:aborted'
   | 'vision:attached' | 'vision:routed' | 'vision:done' | 'llm:delta' | 'llm:done' | 'llm:error' | 'model:changed' | 'model:fallback' | 'voice:muted' | 'voice:metrics'
-  | 'tool:approvalRequired' | 'tool:decision' | 'tool:executing' | 'tool:result' | 'approval:resume' | 'reminder:fired'
+  | 'tool:approvalRequired' | 'tool:decision' | 'tool:executing' | 'tool:result' | 'approval:resume' | 'approval:reply' | 'reminder:fired'
   | 'tts:start' | 'tts:chunk' | 'tts:timestamps' | 'tts:done' | 'tts:stop' | 'tts:error' | 'guide:announce';
 export interface VoiceEvent { type: VoiceEventType; id: number; text?: string; title?: string; setup?: boolean; timing?: Timing; settings?: boolean;
   conversationId?: string;
   attachment?: import('./vision').ScreenAttachment;
   approval?: ApprovalCard; decision?: ToolDecision; toolName?: string; success?: boolean; reminderId?: number;
+  question?: string;
   audio?: ArrayBuffer; timestamps?: { words: string[]; start: number[]; end: number[] }; }
 export type ToolDecision = 'approved' | 'denied' | 'timeout' | 'auto';
-export interface ApprovalCard { approvalId: string; toolName: string; summary: string; input: unknown; expiresAt: number; dryRun: boolean }
+export interface ApprovalCard { approvalId: string; toolName: string; summary: string; input: unknown; /** 0 means no countdown while this app session stays open. */ expiresAt: number; dryRun: boolean; state?: 'waiting' | 'postponed' | 'reviewing'; reviewError?: string }
 export interface ToolAudit { id: number; message_id: number | null; tool: string; input_json: string; summary: string; decision: ToolDecision; result_json: string | null; error: string | null; dry_run: number; duration_ms: number; created_at: number }
 export interface Reminder { id: number; at: number; label: string; status: 'pending' | 'fired' | 'cancelled' }
 export interface OperationResult { ok: boolean; error?: string }
@@ -108,6 +109,7 @@ export interface KiteAPI {
   setKey(provider: SecretId, key: string): Promise<OperationResult>;
   deleteKey(provider: SecretId): Promise<OperationResult>;
   approveTool(approvalId: string, approved: boolean, scope?: import('./agent').TaskScope): Promise<OperationResult>;
+  manageApproval(approvalId: string, action: 'later' | 'review'): Promise<OperationResult>;
   getToolCalls(): Promise<ToolAudit[]>;
   onToolCallsChanged(callback: (calls: ToolAudit[]) => void): () => void;
   setDryRun(enabled: boolean): Promise<OperationResult>;
@@ -122,7 +124,7 @@ export interface KiteAPI {
   previewVoice(): Promise<OperationResult>;
   reportPlayback(id: number, event: 'started' | 'ended' | 'failed'): void;
   stopSpeech(id: number): void;
-  submitText(text: string): Promise<OperationResult>;
+  submitText(text: string, approvalId?: string): Promise<OperationResult>;
   newConversation(): Promise<OperationResult>;
   continueConversation(id: string): Promise<OperationResult>;
   onConversationOpen(callback: (snapshot: import('./release').OpenConversation) => void): () => void;

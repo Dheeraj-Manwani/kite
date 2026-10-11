@@ -314,6 +314,12 @@ export function startVoiceService() {
     if (!trusted(event, 'overlay') || !parsed.success) return { ok: false, error: 'Invalid approval.' };
     return { ok: controller.decideApproval(parsed.data.id, parsed.data.approved, parsed.data.scope) };
   });
+  const approvalControl = z.object({ id: z.string().uuid(), action: z.enum(['later', 'review']) }).strict();
+  ipcMain.handle('tools:manageApproval', async (event, input: unknown): Promise<OperationResult> => {
+    const parsed = approvalControl.safeParse(input);
+    if (!trusted(event, 'overlay') || !parsed.success) return { ok: false, error: 'Invalid permission request.' };
+    return { ok: await controller.manageApproval(parsed.data.id, parsed.data.action) };
+  });
   ipcMain.handle('tools:recent', event => trusted(event, 'overlay') && !app.isPackaged ? history.recentTools() : []);
   ipcMain.handle('tools:dryRun', (event, input: unknown): OperationResult => {
     const parsed = z.boolean().safeParse(input);

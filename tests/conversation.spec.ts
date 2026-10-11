@@ -27,6 +27,16 @@ it('only the overlay can submit valid text; an active request or approval is pre
   controller.canSubmitText.mockReturnValue(true); expect(call('conversation:submit', 'overlay', '  Follow up  ')).toMatchObject({ ok: true });
   expect(controller.submitText).toHaveBeenCalledWith('Follow up');
 });
+it('permission replies carry the reviewed card identity and stale replies never reach the controller', () => {
+  const { controller } = setup(); const current = 'current-card';
+  controller.canSubmitText.mockImplementation((id?: string) => id === current);
+  const submit = fixture.handlers.get('conversation:submit');
+  expect(submit?.({ surface: 'overlay' }, 'yes', 'old-card')).toMatchObject({ ok: false });
+  expect(submit?.({ surface: 'overlay' }, 'yes')).toMatchObject({ ok: false });
+  expect(controller.submitText).not.toHaveBeenCalled();
+  expect(submit?.({ surface: 'overlay' }, 'Where?', current)).toMatchObject({ ok: true });
+  expect(controller.canSubmitText).toHaveBeenLastCalledWith(current); expect(controller.submitText).toHaveBeenCalledWith('Where?');
+});
 it('History continuation keeps identity and text, without replaying old actions or attaching old screenshot pixels', async () => {
   const { conversation, controller } = setup();
   expect(await call('conversation:continue', 'overlay', 'saved')).toMatchObject({ ok: false });
