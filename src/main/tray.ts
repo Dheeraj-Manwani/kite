@@ -35,9 +35,11 @@ export function createKiteTray(preferences: ReturnType<typeof openPreferences>) 
         click: () => { preferences.update({ model: { provider: model.provider, id: model.id } }); } })) : [{ label: 'Add a provider key in Settings', enabled: false }] },
       { type: 'separator' },
       { label: 'Open conversation', click: focusOverlayControls },
-      { label: 'Settings', click: () => { createSettingsWindow(); } },
+      { label: 'Tasks', click: () => createSettingsWindow('agents') },
+      { label: 'Helpers', click: () => createSettingsWindow('helpers') },
+      { label: 'Schedules', click: () => createSettingsWindow('schedules') },
       { label: 'History', click: () => createSettingsWindow('history') },
-      { label: 'Agents', click: () => createSettingsWindow('agents') },
+      { label: 'Settings', click: () => { createSettingsWindow(); } },
       { label: 'Help', submenu: [
         { label: 'Replay tutorial', click: () => createSettingsWindow('onboarding') },
         { label: 'Keyboard controls', accelerator: keyboardControlsShortcut(), registerAccelerator: false, click: focusOverlayControls },

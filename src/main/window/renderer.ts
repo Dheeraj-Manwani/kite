@@ -15,14 +15,15 @@ export function isAppURL(value: string) {
   } catch { return false; }
 }
 /** `mica` tells the page that the window draws Mica behind it, so it leaves its own background off (UX-57). */
-export function loadRenderer(win: BrowserWindow, view: 'overlay' | import('../../shared/types').View, options: { mica?: boolean } = {}) {
+export function loadRenderer(win: BrowserWindow, view: 'overlay' | import('../../shared/types').View, options: { mica?: boolean; runId?: string } = {}) {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
     const url = new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
     url.hash = view;
     if (options.mica) url.searchParams.set('mica', '1');
+    if (options.runId) url.searchParams.set('task', options.runId);
     return win.loadURL(url.toString());
   }
-  return win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`), { hash: view, query: options.mica ? { mica: '1' } : undefined });
+  return win.loadFile(path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`), { hash: view, query: { ...(options.mica ? { mica: '1' } : {}), ...(options.runId ? { task: options.runId } : {}) } });
 }

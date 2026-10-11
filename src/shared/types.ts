@@ -39,7 +39,7 @@ export interface ApprovalCard { approvalId: string; toolName: string; summary: s
 export interface ToolAudit { id: number; message_id: number | null; tool: string; input_json: string; summary: string; decision: ToolDecision; result_json: string | null; error: string | null; dry_run: number; duration_ms: number; created_at: number }
 export interface Reminder { id: number; at: number; label: string; status: 'pending' | 'fired' | 'cancelled' }
 export interface OperationResult { ok: boolean; error?: string }
-export type View = 'settings' | 'history' | 'memory' | 'onboarding' | 'agents';
+export type View = 'settings' | 'history' | 'memory' | 'onboarding' | 'agents' | 'helpers' | 'schedules';
 export interface KiteAPI {
   saveAgentSchedule(input: import('./schedules').ScheduleDraft): Promise<import('./background').BackgroundResult>;
   controlAgentSchedule(input: import('./schedules').ScheduleControl): Promise<import('./background').BackgroundResult>;
@@ -65,9 +65,12 @@ export interface KiteAPI {
   backgroundArtifact(input: { runId: string; artifactId: string; action: 'preview' | 'open' | 'reveal' | 'save' }): Promise<import('./background').BackgroundResult>;
   onBackgroundChanged(callback: () => void): () => void;
   setHotkeyRecording(active: boolean): void;
-  onViewChange(callback: (view: View) => void): () => void;
+  onViewChange(callback: (view: View, runId?: string) => void): () => void;
   onAppEvent(callback: (event: import('./release').AppEvent) => void): () => void;
-  openView(view: View): void;
+  openView(view: View, runId?: string): void;
+  openWebLink(url: string): Promise<{ ok: boolean; error?: string }>;
+  taskDraft(key: string): Promise<string | null>;
+  saveTaskDraft(key: string, value: string | null): Promise<void>;
   listMemory(): Promise<import('./memory').MemoryFact[]>;
   editMemory(id: number, patch: { label?: string; value?: string }): Promise<OperationResult>;
   /** null: forget everything (asks first). */

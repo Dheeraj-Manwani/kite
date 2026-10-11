@@ -51,30 +51,37 @@ function Overlay() {
 // Settings sections and History share one sidebar; onboarding hides it, since setup is a guided path (UX-50, UX-60).
 function DesktopWindow(){
   const [view,setView]=useState(location.hash.slice(1)||'settings');
+  const [runId,setRunId]=useState<string | undefined>(new URLSearchParams(location.search).get('task') ?? undefined);
+  const [routeVersion,setRouteVersion]=useState(0);
   const [section,setSection]=useState<Section>('general');
-  useEffect(()=>window.kite.onViewChange(v=>{location.hash=v;setView(v);}),[]);
+  useEffect(()=>window.kite.onViewChange((v,id)=>{location.hash=v;setRunId(id);setView(v);setRouteVersion(n=>n+1);}),[]);
   // The onboarding stage's kite wears the chosen color and liveliness too (K-15); it keeps its own sizes.
   const prefs=useSettings();
   useEffect(()=>{if(prefs)applyKitePreferences(prefs.settings,{size:false});},[prefs]);
-  const current=view==='agents'?'Agents':view==='history'?'History':view==='memory'?'Memory':sections.find(s=>s.id===section)?.label??'Settings';
+  const current=view==='agents'?'Tasks':view==='helpers'?'Helpers':view==='schedules'?'Schedules':view==='history'?'History':view==='memory'?'Memory':sections.find(s=>s.id===section)?.label??'Settings';
   // The window title names the view, so the taskbar and Alt+Tab say where you are.
   useEffect(()=>{document.title=view==='onboarding'?'Set up Kite':`Kite · ${current}`;},[view,current]);
-  const go=(next:string,to?:Section)=>{location.hash=next;setView(next);if(to)setSection(to);};
-  const content=<Suspense fallback={<p className="loading"><Working text="Opening Kite…" /></p>}>{view==='agents'?<Agents/>:view==='history'?<History/>:view==='memory'?<Memory/>:view==='onboarding'?<Onboarding/>:<Settings section={section}/>}</Suspense>;
+  const go=(next:string,to?:Section)=>{location.hash=next;setRunId(undefined);setView(next);if(to)setSection(to);};
+  const content=<Suspense fallback={<p className="loading"><Working text="Opening Kite…" /></p>}>{['agents','helpers','schedules'].includes(view)?<Agents key={routeVersion} initialFilter={view==='helpers'?'agents':view==='schedules'?'schedules':'active'} runId={runId}/>:view==='history'?<History/>:view==='memory'?<Memory/>:view==='onboarding'?<Onboarding/>:<Settings section={section}/>}</Suspense>;
   if(view==='onboarding')return content;
   return <div className="window-layout">
     <nav className="window-sidebar" aria-label="Kite">
       <div className="sidebar-brand"><SailMark size={18} />Kite</div>
-      {sections.map(s=><button key={s.id} className="side-item" aria-current={view==='settings'&&section===s.id?'page':undefined} onClick={()=>go('settings',s.id)}>{s.label}</button>)}
-      <hr />
-      <button className="side-item" aria-current={view==='agents'?'page':undefined} onClick={()=>go('agents')}>Agents</button>
+      <button className="side-item" onClick={()=>window.kite.focusOverlay()}>Conversation</button>
+      <button className="side-item" aria-current={view==='agents'?'page':undefined} onClick={()=>go('agents')}>Tasks</button>
+      <button className="side-item" aria-current={view==='helpers'?'page':undefined} onClick={()=>go('helpers')}>Helpers</button>
+      <button className="side-item" aria-current={view==='schedules'?'page':undefined} onClick={()=>go('schedules')}>Schedules</button>
       <button className="side-item" aria-current={view==='history'?'page':undefined} onClick={()=>go('history')}>History</button>
       <button className="side-item" aria-current={view==='memory'?'page':undefined} onClick={()=>go('memory')}>Memory</button>
+      <hr />
+      <details className="sidebar-settings" open={view==='settings'}><summary>Settings</summary>
+      {sections.map(s=><button key={s.id} className="side-item" aria-current={view==='settings'&&section===s.id?'page':undefined} onClick={()=>go('settings',s.id)}>{s.label}</button>)}
+      </details>
     </nav>
     <div className="window-content">{content}</div>
   </div>;
 }
-const isWindow=['settings','history','memory','onboarding','agents'].includes(location.hash.slice(1));
+const isWindow=['settings','history','memory','onboarding','agents','helpers','schedules'].includes(location.hash.slice(1));
 document.documentElement.dataset.view=isWindow?'settings':'overlay';
 if(isWindow&&new URLSearchParams(location.search).has('mica'))document.documentElement.classList.add('mica');
 const root=document.getElementById('root');if(!root)throw new Error('Kite root missing');

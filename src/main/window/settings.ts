@@ -7,12 +7,13 @@ import { MIN_SIZE, restoredSize, supportsMica, type WindowSize } from './size';
 let settingsWindow: BrowserWindow | null = null;
 let sizes: Store<{ settings?: WindowSize }> | null = null;
 export const getSettingsWindow = () => settingsWindow;
-export function createSettingsWindow(view: import('../../shared/types').View = 'settings'): BrowserWindow {
+export function createSettingsWindow(view: import('../../shared/types').View = 'settings', runId?: string): BrowserWindow {
   if (settingsWindow) {
     if (settingsWindow.isMinimized()) settingsWindow.restore();
     settingsWindow.show();
     settingsWindow.focus();
-    settingsWindow.webContents.send('view:change', view);
+    if (settingsWindow.webContents.isLoading()) settingsWindow.webContents.once('did-finish-load', () => settingsWindow?.webContents.send('view:change', view, runId));
+    else settingsWindow.webContents.send('view:change', view, runId);
     return settingsWindow;
   }
   // The window reopens at the size it was closed at (UX-57), within the screen it opens on.
@@ -20,7 +21,7 @@ export function createSettingsWindow(view: import('../../shared/types').View = '
   const size = restoredSize(sizes.get('settings'), screen.getPrimaryDisplay().workAreaSize);
   const win = new BrowserWindow({
     width: size.width, height: size.height, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height,
-    title: 'Kite settings', autoHideMenuBar: true, show: false,
+    title: view === 'settings' ? 'Kite settings' : 'Kite work', autoHideMenuBar: true, show: false,
     // Matches --bg in tokens.css, so the window never flashes the wrong color while it loads.
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1c1f24' : '#f4f5f7',
     webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true },
@@ -33,6 +34,6 @@ export function createSettingsWindow(view: import('../../shared/types').View = '
   win.once('ready-to-show', () => { if (size.maximized) win.maximize(); win.show(); });
   win.on('close', () => { const bounds = win.getNormalBounds(); sizes?.set('settings', { width: bounds.width, height: bounds.height, maximized: win.isMaximized() }); });
   win.on('closed', () => { settingsWindow = null; });
-  void loadRenderer(win, view, { mica });
+  void loadRenderer(win, view, { mica, runId });
   return win;
 }

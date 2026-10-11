@@ -8,7 +8,6 @@ import { react } from '../voice/runtime';
 import { ringPaths } from '../guide/ring';
 import { taskRuntime } from './runtime';
 import { useKiteScale, useSettings } from '../hooks/useSettings';
-const overlaps = (a: ScreenBounds, b: ScreenBounds) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const ended = (view: TaskView) => ['done', 'failed', 'stopped'].includes(view.status);
 const heading: Partial<Record<TaskView['status'], string>> = { done: 'Done', failed: 'Couldn’t finish', stopped: 'Stopped', paused: 'Paused', approval: 'Your OK', asking: 'Question', waiting: 'Your turn' };
 const phaseMark = { done: '✓', active: '●', pending: '○', yours: 'You' } as const;
@@ -22,6 +21,10 @@ export function TaskLayer() {
   const card = useRef<HTMLElement>(null), previous = useRef<TaskView | null>(null);
   // "Always" and "Never" apply here (the site or app) or everywhere; here first, when there is a place.
   const [everywhere, setEverywhere] = useState(false), [rememberChoice, setRememberChoice] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const drag = useRef<{ x: number; y: number; offset: typeof offset } | null>(null);
+  useEffect(() => { setDetails(false); setOffset({ x: 0, y: 0 }); }, [view?.id]);
   useEffect(() => { setRememberChoice(false); }, [view?.job?.remember, view?.step]);
   const askKey = view?.status === 'approval' && view.ask ? `${view.id}:${view.step}:${view.ask.category}` : '';
   useEffect(() => { setEverywhere(false); }, [askKey]);
@@ -54,10 +57,11 @@ export function TaskLayer() {
   useEffect(() => {
     taskRuntime.anchor = layout?.anchor ?? null; taskRuntime.aim = layout?.aim ?? null;
   }, [layout]);
-  // Top-right of the app's display; bottom-right when that would cover the control being used.
-  let position = { x: display.x + display.width - size.width - 16, y: display.y + 16 };
-  if (target && overlaps({ ...position, ...size }, { x: target.x - 12, y: target.y - 12, width: target.width + 24, height: target.height + 24 }))
-    position = { x: position.x, y: display.y + display.height - size.height - 64 };
+  // A stable corner; only the user moves it. Clamp when details grow or a display changes.
+  const position = {
+    x: Math.max(display.x + 8, Math.min(display.x + display.width - size.width - 8, display.x + display.width - size.width - 16 + offset.x)),
+    y: Math.max(display.y + 8, Math.min(display.y + display.height - size.height - 8, display.y + 16 + offset.y)),
+  };
   useLayoutEffect(() => {
     const element = card.current;
     if (!view || !element) { window.kite.setTaskBounds(null); return; }
@@ -72,13 +76,17 @@ export function TaskLayer() {
     {ring && <svg className="guide-ring" key={`${view.id}:${view.step}`} aria-hidden="true">
       {paths.map((d, i) => <path key={i} d={d} pathLength={1} className={`pass-${i}`} />)}
     </svg>}
-    <section ref={card} className={`task-card ${view.status}`} aria-label="Kite is doing a task" style={{ transform: `translate(${position.x}px, ${position.y}px)` }}>
-      <header><SailMark /><strong>{heading[view.status] ?? 'Doing it'} · {view.app}</strong>
+    <section ref={card} className={`task-card ${view.status}`} aria-label="Kite is doing a task" style={{ transform: `translate(${position.x}px, ${position.y}px)`, maxHeight: display.height - 32, width: Math.min(320, display.width - 32) }}>
+      <header><SailMark /><strong tabIndex={0} role="button" aria-label="Move task card; use arrow keys or drag" className="task-drag" onKeyDown={event => {
+        const delta = { ArrowLeft: [-24, 0], ArrowRight: [24, 0], ArrowUp: [0, -24], ArrowDown: [0, 24] }[event.key];
+        if (delta) { event.preventDefault(); setOffset(old => ({ x: old.x + delta[0], y: old.y + delta[1] })); }
+      }} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); drag.current = { x: event.clientX, y: event.clientY, offset }; }} onPointerMove={event => {
+        if (drag.current) setOffset({ x: drag.current.offset.x + event.clientX - drag.current.x, y: drag.current.offset.y + event.clientY - drag.current.y });
+      }} onPointerUp={() => { drag.current = null; }} onLostPointerCapture={() => { drag.current = null; }}>{heading[view.status] ?? 'Doing it'} · {view.app}</strong>
         {view.scope === 'handsOff' && !finished && <span className="tag task-handsoff">Hands-off</span>}
-        <span className="task-progress">Step {view.step} of {view.budget}</span></header>
-      <div className="task-meter" aria-hidden="true"><span style={{ width: `${Math.min(100, view.step / view.budget * 100)}%` }} /></div>
+        <button className="ghost task-details-toggle" aria-expanded={details} onClick={() => setDetails(!details)}>Details</button></header>
       <p className="task-goal" title={view.goal}>{view.goal}</p>
-      {view.job && <ol className="job-phases" aria-label="Job steps">{view.job.phases.map(p =>
+      {details && view.job && <ol className="job-phases" aria-label="Job steps">{view.job.phases.map(p =>
         <li key={p.id} className={p.state} aria-current={p.state === 'active' ? 'step' : undefined}>
           <span className="job-mark" aria-hidden="true">{phaseMark[p.state]}</span>{p.title}{p.state === 'yours' && <span className="sr-only"> (you do this)</span>}</li>)}</ol>}
       {view.action && <p className="task-action"><span>{view.status === 'approval' ? 'Next' : 'Now'}</span>{view.action}</p>}
@@ -108,7 +116,7 @@ export function TaskLayer() {
         {view.ask.always && <button onClick={() => control(everywhere || !view.ask?.place ? 'alwaysEverywhere' : 'always')}>Always</button>}
         <button onClick={() => control(everywhere || !view.ask?.place ? 'neverEverywhere' : 'never')}>Never</button>
       </div>}</details>}
-      {view.log.length > 0 && <ol className="task-log">{view.log.map((entry, i) => <li key={i} className={entry.ok ? 'ok' : 'bad'}>{entry.text}</li>)}</ol>}
+      {details && <div className="task-details"><small>Up to {view.budget} actions · {view.step} used. This is a safety limit, not a completion estimate.</small>{view.log.length > 0 && <ol className="task-log">{view.log.map((entry, i) => <li key={i} className={entry.ok ? 'ok' : 'bad'}>{entry.text}</li>)}</ol>}</div>}
       {!finished && <div className="task-actions">
         {view.status === 'waiting' ? <button className="primary" onClick={() => control('resume')}>I’ve paid</button>
           : <button title={view.status === 'paused' ? 'Take a fresh look and continue this task' : 'Wait now; keep this task so you can resume'} onClick={() => control(view.status === 'paused' ? 'resume' : 'pause')}>{view.status === 'paused' ? 'Resume task' : 'Pause task'}</button>}
@@ -116,7 +124,7 @@ export function TaskLayer() {
       </div>}
       {!finished && <small className="task-hint">{view.status === 'waiting' ? 'Go ahead and pay: I’m watching the page and will tell you when the order is confirmed.'
         : view.status === 'paused' ? 'Paused. Resume takes a fresh look before continuing. Stop ends the task; completed changes stay in the app.'
-        : 'Pause keeps the task for later. Stop ends it; completed changes stay. Say “stop” or press Esc anytime. Touching your mouse or keyboard pauses me.'}</small>}
+        : 'Mouse or keyboard use pauses this task. Esc stops it.'}</small>}
     </section>
   </div>;
 }

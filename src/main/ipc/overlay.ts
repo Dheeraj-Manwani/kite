@@ -1,4 +1,6 @@
-import { app, ipcMain } from 'electron';
+import { app, ipcMain, shell } from 'electron';
+import { backgroundIdSchema } from '../../shared/background';
+import { safeWebLink } from '../../shared/links';
 import type { AppEvent, StageKite } from '../../shared/release';
 import type { CursorPoint, ScreenBounds } from '../../shared/types';
 import { focusOverlayControls, getOverlayWindow, releaseOverlayControls } from '../window/overlay';
@@ -53,7 +55,11 @@ export function registerOverlayIPC() {
       win.setIgnoreMouseEvents(!isInteractive, { forward: true });
     }
   });
-  ipcMain.on('view:open', (event, view) => { if (trusted(event, 'either') && ['settings','history','memory','onboarding','agents'].includes(view)) createSettingsWindow(view); });
+  ipcMain.on('view:open', (event, view, runId) => { if (trusted(event, 'either') && ['settings','history','memory','onboarding','agents','helpers','schedules'].includes(view) && (runId === undefined || (view === 'agents' && backgroundIdSchema.safeParse(runId).success))) createSettingsWindow(view, runId); });
+  ipcMain.handle('link:open', async (event, url) => {
+    if (!trusted(event, 'either') || !safeWebLink(url)) return { ok: false, error: 'Only normal web links can open.' };
+    try { await shell.openExternal(url); return { ok: true }; } catch { return { ok: false, error: 'Couldn’t open this link. You can copy it instead.' }; }
+  });
   // "Let's fly" (docs/design.md §K5.7): onboarding closes, and the overlay's kite takes off from where the stage kite was.
   ipcMain.on('onboarding:fly', (event, from: StageKite | undefined) => {
     const win = getSettingsWindow();
@@ -65,7 +71,7 @@ export function registerOverlayIPC() {
     const done: AppEvent = { type: 'onboarding:done', from: { x: content.x + within(from.x, content.width), y: content.y + within(from.y, content.height), scale: Math.min(4, Math.max(1, from.scale)) } };
     getOverlayWindow()?.webContents.send('app:event', done);
   });
-  ipcMain.on('overlay:focus', event => { if (trusted(event, 'overlay')) focusOverlayControls(); });
+  ipcMain.on('overlay:focus', event => { if (trusted(event, 'either')) focusOverlayControls(); });
   ipcMain.on('overlay:release', event => { if (trusted(event, 'overlay')) releaseOverlayControls(); });
   ipcMain.on('settings:open', event => {
     if (trusted(event, 'either')) createSettingsWindow();

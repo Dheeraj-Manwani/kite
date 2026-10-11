@@ -120,3 +120,6 @@
 .speech-bubble .conversation-composer .composer-error { margin: 6px 0 0; }
 .conversation-composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (forced-colors: active) { .conversation-composer, .conversation-turn, .conversation-composer textarea { border-color: CanvasText; } .conversation-composer textarea:focus-visible { outline-color: Highlight; } }
+.answer-link { display: inline; }
+.answer-link .link-copy { padding: 3px 5px; font-size: .85em; }
+.answer-link > small { display: block; color: var(--danger); }

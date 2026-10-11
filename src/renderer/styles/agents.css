@@ -26,6 +26,21 @@
 .agents-composer { padding: 20px; margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius-m); background: var(--surface-subtle); }
 .agents-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .agents-composer h2, .agents-composer h3 { margin-top: 0; }
+.agents-composer > label { display: block; margin: 14px 0; }
+.agents-composer > small { display: block; margin-top: 12px; color: var(--text-muted); }
+.agents-details { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+.agents-details summary { cursor: pointer; font-weight: 600; }
+.conversation-tasks.agents-view { padding: 0; font-size: 1em; }
+.conversation-tasks .agents-composer { padding: 16px; }
+.conversation-tasks label { font-size: 1em; }
+.conversation-tasks input, .conversation-tasks textarea, .conversation-tasks select { width: 100%; min-width: 0; font-size: 1em; padding: 8px; }
+.conversation-tasks .agents-request { padding: 12px; margin: 12px 0; }
+.conversation-task { border: 1px solid var(--border); background: var(--surface-subtle); border-radius: var(--radius-m); padding: 16px; margin: 16px 0; overflow-wrap: anywhere; }
+.conversation-task > header { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+.conversation-task > header > strong { flex: 1; }
+.conversation-task > small { display: block; margin-top: 12px; }
+.conversation-task h3 { font-size: 1em; }
+.conversation-work-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .agents-view .agents-help { margin: 10px 0 16px; font-size: var(--fs-caption); }
 .agents-banner, .agents-request { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface-subtle); }
 .agents-error { margin: 12px 0 0; color: var(--danger); }

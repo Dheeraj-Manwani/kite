@@ -11,6 +11,8 @@ html.mica[data-view='settings'], html.mica .window-sidebar { background: transpa
 .side-item[aria-current] { background: var(--surface-subtle); font-weight: 600; }
 .side-item[aria-current]::before { content: ''; position: absolute; left: 4px; top: 30%; bottom: 30%; width: 3px; border-radius: var(--radius-pill); background: var(--accent); }
 .window-sidebar hr { margin: 10px 8px; border: 0; border-top: 1px solid var(--border); }
+.sidebar-settings summary { padding: 8px 12px; cursor: pointer; color: var(--text-muted); }
+.sidebar-settings .side-item { display: block; width: 100%; }
 .window-content { flex: 1; min-width: 0; }
 @media (max-width: 640px) {
   .window-layout { flex-direction: column; }

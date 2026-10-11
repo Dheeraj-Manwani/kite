@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { parseMarkdown, type Inline } from './markdown';
 import { displayText } from './reveal';
+import { safeWebLink } from '../../shared/links';
 
 const host = (url: string) => { try { const u = new URL(url); return u.hostname.replace(/^www\./, '') + (u.pathname.length > 1 ? '/…' : ''); } catch { return url; } };
-/** A link is a chip that copies its address: Kite never navigates from an answer (UX-17). */
+/** Explicit open and copy actions; model output never navigates the renderer itself. */
 function LinkChip({ text, url }: { text: string; url: string }) {
-  const [copied, setCopied] = useState(false);
-  return <>{text !== url && `${text} `}<button type="button" className="link-chip" title={url} aria-label={`Copy link: ${url}`}
-    onClick={() => { void window.kite.copyText(url); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? 'Copied' : host(url)}</button></>;
+  const [copied, setCopied] = useState(false), [error, setError] = useState('');
+  return <span className="answer-link">{safeWebLink(url) ? <button type="button" className="link-chip" title={`Open ${url} in your browser`} aria-label={`Open link: ${url}`} onClick={() => { void window.kite.openWebLink(url).then(result => setError(result.ok ? '' : result.error ?? 'Couldn’t open link.')).catch(() => setError('Couldn’t open link.')); }}>{text !== url ? text : host(url)} ↗</button> : <span>{text}</span>}
+    <button type="button" className="link-copy ghost" title={url} aria-label={`Copy link: ${url}`} onClick={() => { void window.kite.copyText(url).then(result => { if (result.ok) { setCopied(true); setTimeout(() => setCopied(false), 1500); } else setError('Couldn’t copy link.'); }).catch(() => setError('Couldn’t copy link.')); }}>{copied ? 'Copied' : 'Copy link'}</button>{error && <small role="status">{error}</small>}</span>;
 }
 function Inlines({ parts }: { parts: Inline[] }) {
   return <>{parts.map((p, i) => p.kind === 'strong' ? <strong key={i}>{p.text}</strong> : p.kind === 'em' ? <em key={i}>{p.text}</em>

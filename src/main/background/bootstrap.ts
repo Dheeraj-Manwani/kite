@@ -42,10 +42,10 @@ export function startBackgroundService() {
     changed: () => changed(),
     notice: run => {
       const text = `${run.agentName}: ${['inbox_briefing', 'career_scout', 'job_application'].includes(run.workflow) ? statusLabels[run.status] : run.message}`;
-      appEvent({ type: 'background:notice', text });
+      appEvent({ type: 'background:notice', text, runId: run.id });
       if (!process.env.KITE_TEST_MODE && Notification.isSupported()) {
         const notice = new Notification({ title: run.status === 'waiting_user' ? 'Kite needs your input' : 'Kite agent update', body: text });
-        notice.on('click', () => createSettingsWindow('agents')); notice.show();
+        notice.on('click', () => createSettingsWindow('agents', run.id)); notice.show();
       }
     },
   });

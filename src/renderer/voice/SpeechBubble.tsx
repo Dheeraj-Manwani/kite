@@ -11,6 +11,7 @@ import { MarkdownView } from './MarkdownView';
 import { earcon } from './earcons';
 import { modelLabel, useSettings } from '../hooks/useSettings';
 import { AlertIcon, BusyDots, ChevronIcon, CopyIcon, HistoryIcon, SetupIcon, Working } from '../icons';
+import { ConversationTasks } from '../agents/ConversationTasks';
 interface Bubble { id: number; visible: boolean; transcript: string; text: string; streaming: boolean; settings: boolean; fallback: string; vision?: string; attachment?: import('../../shared/vision').ScreenAttachment; voiceStatus: string; approval?: Card; approvalReplies?: { question: string; answer: string }[]; toolStatus?: string; alarm?: boolean; quiet?: boolean; compact?: boolean; turn?: boolean; status?: Status; error?: { title: string; text: string; setup?: boolean } }
 interface PastTurn { key: string; question: string; answer: string; error?: string; model?: string; attachment?: import('../../shared/vision').ScreenAttachment }
 type Status = 'listening' | 'thinking';
@@ -60,6 +61,13 @@ export function SpeechBubble() {
   const [turns, setTurns] = useState<PastTurn[]>([]), past = useRef<PastTurn[]>([]);
   const [draft, setDraft] = useState(''), draftRef = useRef(''), drafts = useRef(new Map<string, string>());
   const [sending, setSending] = useState(false), [composerError, setComposerError] = useState('');
+  const [taskIds, setTaskIds] = useState<string[]>([]), [creatingTask, setCreatingTask] = useState(false);
+  const conversationTasks = useRef(new Map<string, string[]>());
+  const attachTask = (id: string) => {
+    const key = conversationId.current ?? 'new';
+    const ids = [...new Set([...(conversationTasks.current.get(key) ?? []), id])].slice(-20);
+    conversationTasks.current.set(key, ids); setTaskIds(ids);
+  };
   const input = useRef<HTMLTextAreaElement>(null), body = useRef<HTMLDivElement>(null), followScroll = useRef(true);
   const conversationId = useRef<string | null>(null), anchor = useRef(0), conversationMode = useRef(false), previousBubble = useRef<Bubble>(empty);
   const stopSpeech = useRef<() => void>(() => undefined), dismissed = useRef(false), stoppedSpeech = useRef<number | null>(null);
@@ -257,9 +265,14 @@ export function SpeechBubble() {
       minimize(false); update({ ...state.current, visible: true, compact: false });
       requestAnimationFrame(() => { if (document.documentElement.classList.contains('overlay-focused')) input.current?.focus(); });
     };
-    const offShow = window.kite.onAppEvent(event => { if (event.type === 'conversation:show') open(); });
+    const offShow = window.kite.onAppEvent(event => {
+      if (event.type === 'conversation:show') open();
+      else if (event.type === 'background:show') { attachTask(event.runId); open(); }
+    });
     const offConversation = window.kite.onConversationOpen(snapshot => {
       reset(0); conversationId.current = snapshot.id; anchor.current++; previousBubble.current = empty;
+      if (snapshot.reason === 'deleted') conversationTasks.current.clear();
+      setTaskIds(conversationTasks.current.get(snapshot.id ?? 'new') ?? []); setCreatingTask(false);
       setComposerError('');
       if (snapshot.reason === 'deleted') drafts.current.clear();
       const loaded: PastTurn[] = [];
@@ -359,6 +372,7 @@ export function SpeechBubble() {
     {bubble.voiceStatus && <div className="bubble-voice-status">{bubble.voiceStatus}</div>}
     {bubble.settings && <button className="primary" onClick={() => window.kite.openSettings()}>Open settings</button>}
     {bubble.error && bubble.transcript && <button className="ghost" onClick={() => { changeDraft(bubble.transcript); window.kite.focusOverlay(); input.current?.focus(); }}>Edit and retry</button>}
+    {!bubble.approval && <ConversationTasks ids={taskIds} creating={creatingTask} closeForm={() => setCreatingTask(false)} attach={attachTask} />}
     {conversationMode.current && !turns.length && !bubble.transcript && !bubble.text && !bubble.status && !bubble.error && <p className="conversation-empty">Ask a question by typing here or holding your voice shortcut.</p>}
     {!bubble.compact && <div className="bubble-keys">Ctrl + Alt + K for keyboard controls · Esc to close</div>}
     </>}</div>
@@ -380,6 +394,7 @@ export function SpeechBubble() {
         <button className="primary" type="submit" disabled={sending || (busy && !canReply) || !draft.trim()}>Send</button></div>
       {composerError && <p role="alert" className="composer-error">{composerError}</p>}
       <button className="ghost new-conversation" type="button" disabled={sending || busy} onClick={() => { void window.kite.newConversation().then(result => { if (!result.ok) setComposerError(result.error ?? 'Couldn’t start a conversation.'); }).catch(() => setComposerError('Couldn’t start a conversation.')); }}>New conversation</button>
+      {!bubble.approval && <div className="conversation-work-actions"><button type="button" className="ghost" disabled={busy} onClick={() => setCreatingTask(true)}>New task</button><button type="button" className="ghost" onClick={() => window.kite.openView('agents')}>Tasks</button><button type="button" className="ghost" onClick={() => window.kite.openView('helpers')}>Helpers</button><button type="button" className="ghost" onClick={() => window.kite.openView('schedules')}>Schedules</button></div>}
     </form>}
     <div className="sr-only" role="status" aria-live="polite">{announcement}</div>
   </aside>;

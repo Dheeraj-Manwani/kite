@@ -14,7 +14,7 @@ export function registerMailIPC(service: BackgroundRunService, mail?: GmailConne
   const denied = () => ({ ok: false, error: 'Mail accounts are unavailable or this request is untrusted.' });
   const accountRequest = z.object({ id: z.string().uuid(), revision: z.number().int().positive() }).strict();
   const safely = async (action: () => Promise<unknown>) => { try { return await action(); } catch (error) { return { ok: false, error: error instanceof MailFailure ? error.message : 'Mail action could not finish. Try again after checking your setup.' }; } };
-  ipcMain.handle('mail:state', e => allowed(e, 'settings') && mail ? mail.state() : null);
+  ipcMain.handle('mail:state', e => allowed(e, 'either') && mail ? mail.state() : null);
   ipcMain.handle('mail:configure', async e => {
     const owner = getSettingsWindow(); if (!owner || !allowed(e, 'settings') || !mail) return denied();
     const selected = await dialog.showOpenDialog(owner, { title: 'Import Google Desktop OAuth client JSON', properties: ['openFile'], filters: [{ name: 'Google OAuth client', extensions: ['json'] }] });
