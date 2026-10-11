@@ -25,7 +25,9 @@ const setValue = (win, selector, value, type = 'input') => evaluate(win, `(() =>
   app.whenReady().then(async () => {
     try {
       const overlay = BrowserWindow.getAllWindows()[0]; if (overlay.webContents.isLoading()) await new Promise(resolve => overlay.webContents.once('did-finish-load', resolve));
-      assert.equal(await evaluate(overlay, 'window.kite.mailState()'), null, 'overlay cannot read account credentials/identity');
+      assert.deepEqual(await evaluate(overlay, 'window.kite.mailState()'), {accounts:[],configured:false,connecting:false}, 'inline picker receives account metadata only');
+      assert.equal((await evaluate(overlay, 'window.kite.configureMail()')).ok, false, 'overlay cannot import connection credentials');
+      assert.equal((await evaluate(overlay, 'window.kite.connectMail()')).ok, false, 'overlay cannot alter account connections');
       await evaluate(overlay, "window.kite.openView('agents')");
       let panel = await until(() => BrowserWindow.getAllWindows().find(w => w !== overlay && w.webContents.getURL().includes('agents')), Boolean, 'agents window');
       await until(() => evaluate(panel, "[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Import Google client' && !b.disabled)"), Boolean, 'mail controls');
@@ -33,11 +35,12 @@ const setValue = (win, selector, value, type = 'input') => evaluate(win, `(() =>
       await click(panel, 'Import Google client'); await until(() => evaluate(panel, 'window.kite.mailState()'), s => s?.configured, 'client imported');
       await click(panel, 'Connect Gmail');
       const accountState = await until(() => evaluate(panel, 'window.kite.mailState()'), s => s?.accounts.length === 1 && !s.connecting, 'system browser OAuth');
+      assert.deepEqual(await evaluate(overlay, 'window.kite.mailState()'), accountState, 'overlay picker gets the same credential-free metadata');
       const account = accountState.accounts[0]; assert.equal(account.email, 'alpha@kite.test'); assert.ok(!JSON.stringify(accountState).includes('refresh')); assert.ok(!JSON.stringify(accountState).includes('clientSecret'));
-      await click(panel, 'New run'); await setValue(panel, '[aria-label="Document task"]', 'inbox_briefing', 'change');
+      await click(panel, 'New task'); await setValue(panel, '[aria-label="Document task"]', 'inbox_briefing', 'change');
       await until(() => evaluate(panel, "!!document.querySelector('[aria-label=\"Mail account\"]')"), Boolean, 'mail composer');
       await setValue(panel, '[aria-label="Mail account"]', account.id, 'change'); await setValue(panel, '[aria-label="Mail search"]', 'in:inbox');
-      await evaluate(panel, "document.querySelector('.agents-mail-options input[type=checkbox]').click()"); await click(panel, 'Start run');
+      await evaluate(panel, "document.querySelector('.agents-mail-options input[type=checkbox]').click()"); await click(panel, 'Start task');
       const pending = await until(() => evaluate(overlay, 'window.kite.backgroundSnapshot()'), s => s.runs[0]?.request?.kind === 'approval', 'explicit mail approval');
       assert.ok(!fixture.calls.some(c => c.path.endsWith('/messages')), 'no mailbox read before run approval');
       panel.close(); await wait(50); await evaluate(overlay, "window.kite.openView('agents')");
@@ -50,8 +53,8 @@ const setValue = (win, selector, value, type = 'input') => evaluate(win, `(() =>
       assert.equal(await evaluate(panel, "document.querySelectorAll('.agents-briefing img, .agents-briefing script').length"), 0);
       await click(panel, 'Open source in Gmail'); await until(() => source, Boolean, 'safe source URL'); assert.ok(source.startsWith('https://mail.google.com/mail/u/?authuser=alpha%40kite.test#all/'));
       const copy = path.join(profile, 'attachment-copy.txt'); dialog.showSaveDialog = async () => ({ canceled: false, filePath: copy });
-      await until(() => evaluate(panel, "!!document.querySelectorAll('.agents-artifact')[1]?.querySelector('button:last-child:not(:disabled)')"), Boolean, 'attachment action ready');
-      await evaluate(panel, "document.querySelectorAll('.agents-artifact')[1].querySelector('button:last-child').click()");
+      await until(() => evaluate(panel, "[...document.querySelectorAll('.agents-artifact')[1]?.querySelectorAll('button')??[]].some(b=>b.textContent==='Save a copy'&&!b.disabled)"), Boolean, 'attachment action ready');
+      await evaluate(panel, "[...document.querySelectorAll('.agents-artifact')[1].querySelectorAll('button')].find(b=>b.textContent==='Save a copy').click()");
       await until(() => fs.existsSync(copy), Boolean, 'attachment export'); assert.deepEqual(fs.readFileSync(copy), fixture.attachment);
       fs.mkdirSync('out', { recursive: true }); fs.writeFileSync('out/mail-panel.png', (await panel.webContents.capturePage()).toPNG());
       await evaluate(panel, "document.querySelector('.agents-mail-accounts').open = true"); await click(panel, 'Disconnect');

@@ -17,8 +17,10 @@ const memoryFacts=[{id:1,kind:'profile',key:'profile.phone',label:'Phone number'
   {id:4,kind:'preference',key:'pref.sunfold-whey',label:'Sunfold whey',value:'Sunfold Whey Protein, 60 sachets, Unflavoured',source:'Chosen on shop.example.in, 1 Oct',created:1,updated:1,used:null}];
 const preload = path.join(temporary, 'preload.cjs');
 fs.writeFileSync(preload, `const {contextBridge,ipcRenderer}=require('electron');
+const taskDrafts=new Map();
 const subscribe=(channel,callback)=>{const fn=(_e,value,extra)=>callback(value,extra);ipcRenderer.on(channel,fn);return()=>ipcRenderer.removeListener(channel,fn);};
 contextBridge.exposeInMainWorld('kite',{
+backgroundSnapshot:async()=>({runs:[],agents:[],schedules:[],paused:false}),mailState:async()=>null,onBackgroundChanged:cb=>subscribe('background:changed',cb),taskDraft:async key=>taskDrafts.get(key)||null,saveTaskDraft:async(key,value)=>{if(value===null)taskDrafts.delete(key);else taskDrafts.set(key,value);},openWebLink:url=>ipcRenderer.invoke('test:openWebLink',url),
 listBoards:async()=>[{id:'saved-tcp',messageId:42,title:'TCP diagram',createdAt:Date.now(),thumbnail:null}],reopenBoard:async()=>({ok:true}),boardThumbnail:(id,png)=>ipcRenderer.send('test:thumbnail',id,png),
 boardStarted:(id,key)=>ipcRenderer.send('test:boardStarted',id,key),
 boardCue:(id,key,expected,actual)=>ipcRenderer.send('test:boardCue',id,key,expected,actual),
@@ -36,7 +38,7 @@ onBoardEvent:cb=>subscribe('board:state',cb),boardControl:action=>ipcRenderer.se
 onTaskEvent:cb=>subscribe('task:state',cb),taskControl:action=>ipcRenderer.send('test:task',action),taskChoose:(index,remember)=>ipcRenderer.send('test:taskChoose',index,remember),setTaskBounds:bounds=>ipcRenderer.send('test:taskBounds',bounds)});`);
 const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
-  const windows=[]; const errors=[], reports=[], decisions=[], flights=[], abouts=[], memoryCalls=[], speechStops=[], screenMarks=[];let lastScript='';
+  const windows=[]; const openedLinks=[]; const errors=[], reports=[], decisions=[], flights=[], abouts=[], memoryCalls=[], speechStops=[], screenMarks=[];let lastScript='';
   const typedSends=[], continued=[], permissionReplies=[], permissionControls=[];let reviewCard, typedId=600, conversationNumber=0, testConversation='live-test', rejectTyped=false;
   ipcMain.handle('test:manageApproval',(event,request)=>{
     permissionControls.push(request);reviewCard={...reviewCard,approvalId:request.id+'-'+request.action,state:request.action==='later'?'postponed':'waiting',expiresAt:0};
@@ -62,6 +64,7 @@ app.whenReady().then(async()=>{
   ipcMain.on('test:openView',(_e,view)=>memoryCalls.push(['open',view]));
   try {
     session.defaultSession.setPermissionRequestHandler((_w,_p,cb)=>cb(false));
+    ipcMain.handle('test:openWebLink',(_e,url)=>{openedLinks.push(url);return {ok:true};});
     ipcMain.handle('test:settings',()=>snapshot);
     ipcMain.handle('test:update',(_event,patch)=>{Object.assign(snapshot.settings,patch);for(const win of windows)win.webContents.send('settings:changed',snapshot);return {ok:true};});
     ipcMain.on('test:playback',(_event,id,event)=>reports.push({id,event}));
@@ -627,7 +630,7 @@ app.whenReady().then(async()=>{
     const taskView={id:5,goal:'Write a haiku in Notepad and save it',app:'Notepad',status:'approval',step:3,budget:15,scope:'once',action:'Click “Save” button',risk:null,message:'Okay to do this step?',
       target:{x:200,y:300,width:60,height:24},display:{x:0,y:0,width:760,height:960},log:[{text:'Click “File” menu item',ok:true},{text:'Type into “Text editor” document: “An old pond…”',ok:true}]};
     overlay.webContents.send('task:state',taskView);await delay(900);
-    assert.match(await js("document.querySelector('.task-card').textContent"),/Your OK · Notepad.*Step 3 of 15.*Write a haiku.*Next.*Click “Save” button/);
+    assert.match(await js("document.querySelector('.task-card').textContent"),/Your OK · Notepad.*Write a haiku.*Next.*Click “Save” button/);
     assert.equal(await js("document.querySelectorAll('.task-layer .guide-ring path').length"),2,'the control is ringed');
     const [tx,ty]=await kiteAt();
     assert.ok(Math.hypot(tx-230,ty-312)<110,'the kite points at the control it is about to use: '+[tx,ty]);
@@ -635,6 +638,19 @@ app.whenReady().then(async()=>{
     assert.ok(!(taskRect.x<260&&taskRect.x+taskRect.width>200&&taskRect.y<324&&taskRect.y+taskRect.height>300),'the card never covers the control');
     assert.ok(taskBounds.some(b=>b&&b.width>200),'task card bounds reported for hit testing');
     fs.writeFileSync(path.join(temporary,'task.png'),(await overlay.webContents.capturePage()).toPNG());
+    assert.equal(await js("document.querySelector('.task-log')"),null,'logs stay folded');
+    await js("document.querySelector('.task-card').style.maxHeight='220px'; document.querySelector('.task-details-toggle').click()");await delay(80);
+    assert.equal(await js("(()=>{const c=document.querySelector('.task-card').getBoundingClientRect(),s=document.querySelector('.task-stop').getBoundingClientRect();return s.top>=c.top&&s.bottom<=c.bottom;})()"),true,'Stop stays inside the compact card while Details is open');
+    await js("document.querySelector('.task-details-toggle').click();document.querySelector('.task-card').style.maxHeight='928px'");await delay(50);
+
+    const fixedPosition=await js("document.querySelector('.task-card').style.transform");
+    overlay.webContents.send('task:state',{...taskView,target:{x:430,y:30,width:100,height:32}});await delay(100);
+    assert.equal(await js("document.querySelector('.task-card').style.transform"),fixedPosition,'a new target does not move the controls');
+    await js("document.querySelector('.task-drag').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");await delay(50);
+    assert.notEqual(await js("document.querySelector('.task-card').style.transform"),fixedPosition,'user can move the card with keyboard');
+    await js("document.querySelector('.task-drag').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))");await delay(50);
+    overlay.webContents.send('task:state',taskView);await delay(100);
+
     assert.equal(await js("document.querySelector('.task-permission-options').open"),false);
     assert.deepEqual(await js("[...document.querySelectorAll('.task-approval button')].map(b=>b.textContent)"),['Click “Save” button','Skip step']);
     await js("document.querySelector('.task-permission-options summary').click()");
@@ -672,6 +688,9 @@ app.whenReady().then(async()=>{
     const job={url:'https://shop.example/p/whey',choices:[{label:'Whey Protein, one pack of 60 sachets',detail:'₹2,149'},{label:'Whey Protein, two packs of 30',detail:'₹2,298'}],
       phases:[{id:'find',title:'Find it',state:'done'},{id:'choose',title:'Choose',state:'active'},{id:'cart',title:'Add to cart',state:'pending'},{id:'checkout',title:'Check out',state:'yours'},{id:'pay',title:'Pay',state:'yours'}]};
     overlay.webContents.send('task:state',{...taskView,goal:'Find whey protein, 60 sachets, and add it to the cart',app:'Microsoft Edge',status:'asking',action:null,target:null,message:'I found two. Which one?',budget:45,job});await delay(150);
+    assert.equal(await js("document.querySelector('.job-phases')"),null,'phases stay under Details');
+    assert.equal(await js("document.querySelector('.task-meter')"),null,'action budget is not percentage progress');
+    await js("document.querySelector('.task-details-toggle').click()");await delay(50);
     assert.deepEqual(await js("[...document.querySelectorAll('.job-phases li')].map(li=>li.className+':'+li.textContent)"),['done:✓Find it','active:●Choose','pending:○Add to cart','yours:YouCheck out (you do this)','yours:YouPay (you do this)']);
     assert.equal(await js("document.querySelector('.job-phases [aria-current=step]').textContent"),'●Choose');
     assert.deepEqual(await js("[...document.querySelectorAll('.task-choices button')].map(b=>b.textContent)"),['1Whey Protein, one pack of 60 sachets₹2,149','2Whey Protein, two packs of 30₹2,298','None of these']);
@@ -710,13 +729,15 @@ app.whenReady().then(async()=>{
     voice(400,{type:'ptt:start'});await delay(40);voice(400,{type:'ptt:stop'});await delay(40);
     voice(400,{type:'llm:delta',text:'## Add a footer\n1. Open **Insert**\n\n2. Click `Footer`\n- Pick *Blank*\n\nMore at [Microsoft](https://support.microsoft.com/word).'});
     voice(400,{type:'llm:done'});await delay(300);
-    // An answer reads as a heading line, lists, and marks; a link is a chip that copies and never navigates (UX-17).
+    // An answer reads as a heading line, lists, and marks; links have separate Open and Copy actions. The renderer never navigates.
     assert.equal(await js("document.querySelector('.bubble-reply .md-heading').textContent"),'Add a footer');
     assert.deepEqual(await js("[...document.querySelectorAll('.bubble-reply ol li')].map(l=>l.textContent)"),['Open Insert','Click Footer']);
     assert.equal(await js("document.querySelector('.bubble-reply ul li em').textContent"),'Blank');
     assert.equal(await js("document.querySelector('.bubble-reply a')"),null,'nothing in an answer navigates');
     await js("document.querySelector('.link-chip').click()");await delay(30);
-    assert.equal(await js("document.querySelector('.link-chip').textContent"),'Copied');
+    assert.equal(openedLinks.length,1,'web link deliberately opens in browser');
+    await js("document.querySelector('.link-copy').click()");await delay(30);
+    assert.equal(await js("document.querySelector('.link-copy').textContent"),'Copied');
     // The bubble is placed with translate and grows from the side facing the kite; it collapses back on dismiss (UX-16).
     const grown=await js("(()=>{const b=document.querySelector('.speech-bubble'),s=getComputedStyle(b);return {translate:b.style.translate,transform:s.transform,origin:s.transformOrigin};})()");
     assert.ok(/px/.test(grown.translate)&&grown.transform==='none',JSON.stringify(grown));

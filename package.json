@@ -25,6 +25,7 @@
     "test:agent": "electron tests/agent-native.cjs",
     "test:background": "electron tests/background-native.cjs",
     "test:background:panel": "electron tests/background-panel.cjs",
+    "test:tasks:conversation": "electron tests/tasks-conversation.cjs",
     "test:background:preview": "electron tests/background-preview.cjs",
     "eval:background:phase2": "node scripts/background-documents.cjs",
     "test:schedules": "electron tests/schedules-native.cjs",

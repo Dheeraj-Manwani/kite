@@ -26,7 +26,7 @@ const api: KiteAPI = {
   backgroundArtifact: input => ipcRenderer.invoke('background:artifact', input),
   onBackgroundChanged(callback) { const listener = () => callback(); ipcRenderer.on('background:changed', listener); return () => ipcRenderer.removeListener('background:changed', listener); },
   setHotkeyRecording: active => ipcRenderer.send('hotkey:recording', active),
-  onViewChange(callback) { const listener = (_e: IpcRendererEvent, view: import('../shared/types').View, runId?: string) => callback(view, runId); ipcRenderer.on('view:change', listener); return () => ipcRenderer.removeListener('view:change', listener); },
+  onViewChange(callback) { const listener = (_e: IpcRendererEvent, view: import('../shared/types').View, runId?: string) => callback(view, runId); ipcRenderer.on('view:change', listener); ipcRenderer.send('view:ready'); return () => ipcRenderer.removeListener('view:change', listener); },
   onAppEvent(callback) { const listener = (_e: IpcRendererEvent, event: import('../shared/release').AppEvent) => callback(event); ipcRenderer.on('app:event', listener); return () => ipcRenderer.removeListener('app:event', listener); },
   openView: (view, runId) => ipcRenderer.send('view:open', view, runId),
   openWebLink: url => ipcRenderer.invoke('link:open', url),

@@ -1,5 +1,7 @@
 # Kite: design
 
+> **UI/UX redesign Phase 5 (11 October 2026):** Background tasks and simple input now appear in the conversation. Tasks, Helpers and Schedules precede secondary Settings. Open task selects its exact run; outputs precede folded Details. Forms retain session drafts, and desktop automation controls stay in a user-movable corner. Web links have deliberate Open and separate Copy actions. See the [redesign plan](ui-ux-review-and-redesign.md#phase-5--make-agents-forms-and-results-part-of-the-conversation) and [background ADR amendment](adr/022-background-agents.md#ui-amendment--11-october-2026); these override older Agents-window and copy-only-link descriptions below.
+
 **Implementation update — 11 October 2026:** [The UI/UX redesign plan](ui-ux-review-and-redesign.md) tracks Phases 1–4. Its permission flow supersedes the countdown and “Not now” behavior described in the older UX-20 / UX-22 sections below: one named action, Cancel, Decide later, fresh review, and questions that keep the request waiting. Waiting uses a steady pose. Advanced choices are under Permission options. See [ADR 008](adr/008-approval.md) for the current behavior.
 
 Review date: **30 September 2026**, code baseline `906a434` on `guide-mode`. Work ran from 30 September to 1 October 2026; finished items say so.

@@ -40,6 +40,7 @@
 .conversation-task > header > strong { flex: 1; }
 .conversation-task > small { display: block; margin-top: 12px; }
 .conversation-task h3 { font-size: 1em; }
+.conversation-task > p { font-size: 1em; margin: 10px 0; }
 .conversation-work-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .agents-view .agents-help { margin: 10px 0 16px; font-size: var(--fs-caption); }
 .agents-banner, .agents-request { padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-s); background: var(--surface-subtle); }

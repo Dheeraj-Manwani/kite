@@ -10,6 +10,7 @@ import { runtime } from './kite/runtime';
 import { applyKitePreferences } from './kite/config';
 import { useSettings } from './hooks/useSettings';
 import { earcons } from './voice/earcons';
+import { focusRequestedControl } from './voice/controlFocus';
 import './tokens.css';
 import './kite.css';
 import './styles/index.css';
@@ -34,8 +35,9 @@ function Overlay() {
     const focused=()=>{
       document.documentElement.classList.add('overlay-focused');
       requestAnimationFrame(()=>{
-        const controls=[...document.querySelectorAll<HTMLElement>('.overlay textarea, .overlay button:not(:disabled), .overlay summary')].filter(el=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
-        const target=controls.find(el=>el.tagName==='TEXTAREA')??controls[0];
+        if(focusRequestedControl())return;
+        const controls=[...document.querySelectorAll<HTMLElement>('.overlay input, .overlay select, .overlay textarea, .overlay button:not(:disabled), .overlay summary, .overlay [tabindex="0"]')].filter(el=>el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+        const target=controls.find(el=>el===document.activeElement)??controls.find(el=>el.tagName==='TEXTAREA')??controls[0];
         if(target)target.focus();else window.kite.releaseOverlay();
       });
     };

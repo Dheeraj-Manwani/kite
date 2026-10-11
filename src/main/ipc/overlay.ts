@@ -4,7 +4,7 @@ import { safeWebLink } from '../../shared/links';
 import type { AppEvent, StageKite } from '../../shared/release';
 import type { CursorPoint, ScreenBounds } from '../../shared/types';
 import { focusOverlayControls, getOverlayWindow, releaseOverlayControls } from '../window/overlay';
-import { createSettingsWindow, getSettingsWindow } from '../window/settings';
+import { createSettingsWindow, getSettingsWindow, settingsViewReady } from '../window/settings';
 import { trusted } from './trust';
 
 /** Overlay-local rectangles where Kite's own controls take the mouse; everywhere else clicks pass through. */
@@ -56,9 +56,10 @@ export function registerOverlayIPC() {
     }
   });
   ipcMain.on('view:open', (event, view, runId) => { if (trusted(event, 'either') && ['settings','history','memory','onboarding','agents','helpers','schedules'].includes(view) && (runId === undefined || (view === 'agents' && backgroundIdSchema.safeParse(runId).success))) createSettingsWindow(view, runId); });
+  ipcMain.on('view:ready', event => { if (trusted(event, 'settings')) settingsViewReady(); });
   ipcMain.handle('link:open', async (event, url) => {
     if (!trusted(event, 'either') || !safeWebLink(url)) return { ok: false, error: 'Only normal web links can open.' };
-    try { await shell.openExternal(url); return { ok: true }; } catch { return { ok: false, error: 'Couldn’t open this link. You can copy it instead.' }; }
+    try { await shell.openExternal(new URL(url).href); return { ok: true }; } catch { return { ok: false, error: 'Couldn’t open this link. You can copy it instead.' }; }
   });
   // "Let's fly" (docs/design.md §K5.7): onboarding closes, and the overlay's kite takes off from where the stage kite was.
   ipcMain.on('onboarding:fly', (event, from: StageKite | undefined) => {

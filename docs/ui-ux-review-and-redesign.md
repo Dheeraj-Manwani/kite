@@ -687,22 +687,40 @@ Basic readability, keyboard access, and contrast belong in every phase. Phase 7 
 
 **What we will build:**
 
-- [ ] Show a small task card in the current conversation.
-- [ ] Collect simple missing input, such as a file or account choice, there.
-- [ ] Make Open task select the exact task in the library.
-- [ ] Put Tasks, Helpers, and Schedules ahead of Settings in work navigation.
-- [ ] Show compact progress with Pause and Stop; keep logs under Details.
-- [ ] Ask for the task type first, then show only the fields it needs.
-- [ ] Use clear field labels and preserve form drafts.
-- [ ] Put the output, preview, and save actions before technical information.
-- [ ] Let safe web links open deliberately, with Copy link as a separate action.
-- [ ] Correct outdated capability descriptions in the interface.
+- [x] Show a small task card in the current conversation.
+- [x] Collect simple missing input, such as a file or account choice, there.
+- [x] Make Open task select the exact task in the library.
+- [x] Put Tasks, Helpers, and Schedules ahead of Settings in work navigation.
+- [x] Show compact progress with Pause and Stop; keep logs under Details.
+- [x] Ask for the task type first, then show only the fields it needs.
+- [x] Use clear field labels and preserve form drafts.
+- [x] Put the output, preview, and save actions before technical information.
+- [x] Let safe web links open deliberately, with Copy link as a separate action.
+- [x] Correct outdated capability descriptions in the interface.
+
+**Status:** Built; automated and native fixture checks passed. Real desktop review with the user is still pending.
 
 **What this fixes:** The awkward agent-window handoff, crowded task cards, confusing forms, and hard-to-find results. Covers UX-R15, R16, R17, and the task-form part of R10.
 
 **What will feel better:** You can start work, provide input, keep using your computer, and return directly to the result.
 
 **Example:** Say “Convert this file to PDF.” Choose the file in the conversation. The card changes from Converting to PDF ready, with Preview and Save a copy. Open task shows that conversion, not the general Settings page.
+
+**What changed in Kite:**
+
+- **Start here:** Choose New task in the conversation, or approve a spoken background-task request. A task card stays beside the conversation.
+- **Give input here:** Choose a file, paste text, select a Gmail account/search, or fill in job-board filters in that card. You do not need Settings for these steps.
+- **Keep working:** Pause, Resume and Stop refer to that task. Closing the conversation keeps accepted work running. Completion updates its card without reopening or focusing the panel.
+- **Find the result:** PDF cards show the saved file, Preview and Save a copy. A missed size target is stated plainly. Open task and notification clicks select the exact task, including when the library is still loading.
+- **Less clutter:** The work library puts Tasks, Helpers and Schedules ahead of folded Settings. Results come before Details. Desktop automation keeps its action and controls visible; budgets, phases and click logs sit under Details. Its controls stay in one corner. Drag the title or use its arrow keys to move the card when needed.
+- **Keep a draft:** Task, helper, missing-input, application and schedule forms retain their unfinished fields for this app session, including across library-window closure. Draft text stays in memory. Closing a form does not start it. Reopening a schedule does not restore an approval checkbox.
+- **Open links deliberately:** A normal web link has separate Open and Copy link buttons. Opening uses the system browser. File, script and custom app links, embedded passwords and misleading whitespace cannot use that action.
+
+**Why this approach:** The existing [Raycast quick-to-full handoff][S1] and [HeyClicky task/file cards][S3] support keeping everyday input and outputs near the request, with a larger workspace available when needed. Kite adapts this to its small desktop conversation and existing bounded workflows. Using Details for logs and choosing a task before showing its fields reduces the amount the user has to read before acting.
+
+**Practical limits:** This improves existing PDF, Gmail and job-board workflows; it does not add Office conversion, lossy PDF compression or arbitrary agents. Gmail reconnect and application review/preparation use the exact task in the work library. Briefings and shortlists are read there. Accepted tasks are durable; form drafts and conversation-to-task associations last only for the current app session. Older task cards remain accessible in Tasks after restarting Kite. Each conversation shows up to 20 attached task cards. The memory draft cache keeps up to 64 forms. Task-result follow-ups and choosing a reply target belong to Phase 6. Real microphone/provider calls, Narrator and a mixed-monitor desktop review remain human checks.
+
+**Checked in this phase:** Real Electron fixtures complete a PDF task through inline input, pause/resume, closing the conversation, verified preview and exclusive export. They check draft restoration after closing the library, focus staying in the selected field, exact task selection in an existing/new/loading library, rejected link schemes and denial of task/draft access from an unrelated window. Existing renderer and background, mail, career and schedule checks cover the shared forms and controls. Ordinary conversation tests still cover reading, follow-ups and permissions.
 
 **Ready to move on when:** The complete start → input → progress → result journey works without visiting Settings. Closing the panel keeps accepted background work running, and no completion steals keyboard focus.
 

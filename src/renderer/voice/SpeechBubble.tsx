@@ -12,6 +12,7 @@ import { earcon } from './earcons';
 import { modelLabel, useSettings } from '../hooks/useSettings';
 import { AlertIcon, BusyDots, ChevronIcon, CopyIcon, HistoryIcon, SetupIcon, Working } from '../icons';
 import { ConversationTasks } from '../agents/ConversationTasks';
+import { focusRequestedControl, requestControlFocus } from './controlFocus';
 interface Bubble { id: number; visible: boolean; transcript: string; text: string; streaming: boolean; settings: boolean; fallback: string; vision?: string; attachment?: import('../../shared/vision').ScreenAttachment; voiceStatus: string; approval?: Card; approvalReplies?: { question: string; answer: string }[]; toolStatus?: string; alarm?: boolean; quiet?: boolean; compact?: boolean; turn?: boolean; status?: Status; error?: { title: string; text: string; setup?: boolean } }
 interface PastTurn { key: string; question: string; answer: string; error?: string; model?: string; attachment?: import('../../shared/vision').ScreenAttachment }
 type Status = 'listening' | 'thinking';
@@ -165,6 +166,7 @@ export function SpeechBubble() {
     };
     const receive = (event: VoiceEvent) => {
       if (event.type === 'ptt:start' || event.type === 'text:start' || event.type === 'model:changed' || event.type === 'guide:announce') {
+        if (event.type === 'ptt:start' || event.type === 'text:start') setCreatingTask(false);
         if (event.type === 'ptt:start' && state.current.approval) suspendedBubble.current = state.current;
         previousBubble.current = state.current; archive();
         setMinimized(false); followScroll.current = true;
@@ -194,7 +196,10 @@ export function SpeechBubble() {
       switch (event.type) {
         case 'conversation:started':
           if (event.conversationId) {
-            if (conversationId.current && conversationId.current !== event.conversationId) { setPast([]); anchor.current++; }
+            if (!conversationId.current) {
+              const pendingTasks = conversationTasks.current.get('new');
+              if (pendingTasks) { conversationTasks.current.set(event.conversationId, pendingTasks); conversationTasks.current.delete('new'); }
+            } else if (conversationId.current !== event.conversationId) { setPast([]); anchor.current++; setTaskIds(conversationTasks.current.get(event.conversationId) ?? []); }
             conversationId.current = event.conversationId;
             drafts.current.set(event.conversationId, draftRef.current);
           } break;
@@ -263,11 +268,16 @@ export function SpeechBubble() {
     const open = () => {
       conversationMode.current = true; dismissed.current = false;
       minimize(false); update({ ...state.current, visible: true, compact: false });
-      requestAnimationFrame(() => { if (document.documentElement.classList.contains('overlay-focused')) input.current?.focus(); });
+      requestAnimationFrame(() => {
+        if (focusRequestedControl()) return;
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && element.current?.contains(active) && active.matches('input, textarea, select, button, summary')) return;
+        if (document.documentElement.classList.contains('overlay-focused')) input.current?.focus();
+      });
     };
     const offShow = window.kite.onAppEvent(event => {
       if (event.type === 'conversation:show') open();
-      else if (event.type === 'background:show') { attachTask(event.runId); open(); }
+      else if (event.type === 'background:show') { attachTask(event.runId); setCreatingTask(false); open(); }
     });
     const offConversation = window.kite.onConversationOpen(snapshot => {
       reset(0); conversationId.current = snapshot.id; anchor.current++; previousBubble.current = empty;
@@ -299,6 +309,9 @@ export function SpeechBubble() {
     };
   }, []);
   useEffect(() => { if (followScroll.current && body.current) body.current.scrollTop = body.current.scrollHeight; }, [bubble.text, bubble.transcript, bubble.status, bubble.approvalReplies?.length, turns.length]);
+  useEffect(() => {
+    if (creatingTask) body.current?.querySelector('.agents-composer')?.scrollIntoView({ block: 'start' });
+  }, [creatingTask]);
   useEffect(() => {
     if (bubble.approval && bubble.approval.state !== 'postponed' && body.current) { followScroll.current = false; body.current.scrollTop = 0; }
   }, [bubble.approval?.approvalId]);
@@ -372,8 +385,8 @@ export function SpeechBubble() {
     {bubble.voiceStatus && <div className="bubble-voice-status">{bubble.voiceStatus}</div>}
     {bubble.settings && <button className="primary" onClick={() => window.kite.openSettings()}>Open settings</button>}
     {bubble.error && bubble.transcript && <button className="ghost" onClick={() => { changeDraft(bubble.transcript); window.kite.focusOverlay(); input.current?.focus(); }}>Edit and retry</button>}
-    {!bubble.approval && <ConversationTasks ids={taskIds} creating={creatingTask} closeForm={() => setCreatingTask(false)} attach={attachTask} />}
-    {conversationMode.current && !turns.length && !bubble.transcript && !bubble.text && !bubble.status && !bubble.error && <p className="conversation-empty">Ask a question by typing here or holding your voice shortcut.</p>}
+    {!bubble.approval && (!!taskIds.length || creatingTask) && <ConversationTasks ids={taskIds} creating={creatingTask} closeForm={() => setCreatingTask(false)} attach={attachTask} />}
+    {conversationMode.current && !creatingTask && !taskIds.length && !turns.length && !bubble.transcript && !bubble.text && !bubble.status && !bubble.error && <p className="conversation-empty">Ask a question by typing here or holding your voice shortcut.</p>}
     {!bubble.compact && <div className="bubble-keys">Ctrl + Alt + K for keyboard controls · Esc to close</div>}
     </>}</div>
     {speakingNow && reading && !minimized && <button className="ghost bubble-stop-speech" onClick={() => stopSpeech.current()}>Stop speech</button>}
@@ -385,10 +398,10 @@ export function SpeechBubble() {
       <button className="ghost" aria-label="Larger answer text" disabled={textSize >= 22} onClick={() => setTextSize(size => Math.min(22, size + 2))}>A+</button>
       <button className="ghost icon-button" aria-label="Open in History" title="Open in History" onClick={() => window.kite.openView('history')}><HistoryIcon /></button>
     </div>}
-    {reading && conversationMode.current && !minimized && <form className="conversation-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
+    {reading && conversationMode.current && !minimized && !creatingTask && <form className="conversation-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
       <label htmlFor="conversation-reply">{bubble.approval ? 'Ask about this action or tell Kite what to change' : 'Ask or follow up'}</label>
       <textarea ref={input} id="conversation-reply" rows={2} maxLength={8000} value={draft} placeholder={bubble.approval ? 'For example: Where will this go?' : 'Ask or follow up…'}
-        onPointerDown={() => window.kite.focusOverlay()} onChange={event => changeDraft(event.target.value)}
+        onPointerDown={event => requestControlFocus(event.currentTarget)} onChange={event => changeDraft(event.target.value)}
         onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(); } }} />
       <div className="composer-actions"><small>{bubble.approval ? 'Questions keep the action waiting. Changes need a new approval.' : busy ? 'You can write your next question while Kite works.' : 'Enter to send · Shift + Enter for a new line'}</small>
         <button className="primary" type="submit" disabled={sending || (busy && !canReply) || !draft.trim()}>Send</button></div>

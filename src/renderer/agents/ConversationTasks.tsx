@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { finishedRun, statusLabels, type BackgroundResult, type BackgroundSnapshot } from '../../shared/background';
 import type { MailConnectionState } from '../../shared/mail';
-import { RunComposer, RunRequest } from './AgentsView';
+import { RunComposer, RunRequest } from './TaskForms';
 import { RunArtifacts } from './RunArtifacts';
+import { requestControlFocus } from '../voice/controlFocus';
 
 export function ConversationTasks({ ids, creating, closeForm, attach }: { ids: string[]; creating: boolean; closeForm(): void; attach(id: string): void }) {
   const [snapshot, setSnapshot] = useState<BackgroundSnapshot | null>(null), [mail, setMail] = useState<MailConnectionState | null>(null);
@@ -28,7 +29,8 @@ export function ConversationTasks({ ids, creating, closeForm, attach }: { ids: s
   };
   if (!creating && !ids.length) return null;
   return <div className="conversation-tasks agents-view" aria-label="Tasks in this conversation" onPointerDown={event => {
-    if ((event.target as HTMLElement).closest('input, textarea, select, button, summary')) window.kite.focusOverlay();
+    const control = (event.target as HTMLElement).closest<HTMLElement>('input, textarea, select, button, summary');
+    if (control) requestControlFocus(control);
   }}>
     {error && <p role="alert" className="agents-error">{error}</p>}
     {creating && <RunComposer mailState={mail} agents={snapshot?.agents ?? []} busy={busy || !snapshot} onClose={closeForm} onError={setError} onStart={async input => {

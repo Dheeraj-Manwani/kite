@@ -1,7 +1,7 @@
 /**
  * A tiny allowlist Markdown reader for answers (docs/design.md UX-17). It knows fenced code, headings,
  * bullet and numbered lists, bold, italics, inline code, and links; everything else stays text. Nothing here becomes HTML:
- * the bubble builds React elements from these blocks, and links are never followed (navigation is denied), only copied.
+ * the bubble builds React elements from these blocks. Web links open only through a deliberate button and validated IPC.
  */
 export type Inline = { kind: 'text' | 'strong' | 'em' | 'code'; text: string } | { kind: 'link'; text: string; url: string };
 export interface ListItem { depth: number; inline: Inline[] }
