@@ -1,0 +1,290 @@
+{
+  "measuredAt": "2026-10-11T13:47:15.211Z",
+  "os": "10.0.26200",
+  "cpu": "Intel(R) Core(TM) i7-14650HX",
+  "electron": "44.4.5",
+  "method": "Production Vite bundle in Electron, fresh profile, microphone denied, no model/TTS keys, synthetic stationary cursor after 35s then moving cursor; 12 one-second samples per phase. MB is process working-set sum (shared pages may be counted more than once). CPU is summed Electron process percentCPUUsage, not system-wide CPU.",
+  "idle": {
+    "cpuPercent": 0.2159215674265903,
+    "totalMB": 448.1471354166667,
+    "mainMB": 83.06412760416667,
+    "rendererMB": 99.2744140625,
+    "fps": 20
+  },
+  "moving": {
+    "cpuPercent": 0.3253387476718919,
+    "totalMB": 451.6015625,
+    "fps": 45.5,
+    "frameWorkMs": 0.11666666964689891
+  },
+  "voiceMedianMs": null,
+  "voiceSamples": 0,
+  "idleSamples": [
+    {
+      "mainMB": 82.5234375,
+      "rendererMB": 98.6875,
+      "rendererFPS": 20,
+      "frameMs": 0,
+      "totalMB": 447.0625,
+      "cpu": 0.23363517842940434,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.53515625,
+      "rendererMB": 98.75390625,
+      "rendererFPS": 20,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 447.13671875,
+      "cpu": 0.21878764890492722,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.53515625,
+      "rendererMB": 98.79296875,
+      "rendererFPS": 20,
+      "frameMs": 0.20000004768371582,
+      "totalMB": 447.24609375,
+      "cpu": 0.19677857866295712,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.54296875,
+      "rendererMB": 98.87890625,
+      "rendererFPS": 20,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 447.3515625,
+      "cpu": 0.23005262895419867,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.06640625,
+      "rendererMB": 98.9765625,
+      "rendererFPS": 20,
+      "frameMs": 0,
+      "totalMB": 447.828125,
+      "cpu": 0.2256298221485183,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.3203125,
+      "rendererMB": 99.203125,
+      "rendererFPS": 20,
+      "frameMs": 0.10000002384185791,
+      "totalMB": 448.08203125,
+      "cpu": 0.20896318353516408,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.33203125,
+      "rendererMB": 99.37890625,
+      "rendererFPS": 20,
+      "frameMs": 0.09999996423721313,
+      "totalMB": 448.41015625,
+      "cpu": 0.24479231143643365,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.33203125,
+      "rendererMB": 99.44921875,
+      "rendererFPS": 20,
+      "frameMs": 0.10000002384185791,
+      "totalMB": 448.54296875,
+      "cpu": 0.2044017322661536,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.33203125,
+      "rendererMB": 99.62890625,
+      "rendererFPS": 20,
+      "frameMs": 0.09999996423721313,
+      "totalMB": 448.78515625,
+      "cpu": 0.1922153979375748,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.33203125,
+      "rendererMB": 99.7109375,
+      "rendererFPS": 20,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 448.93359375,
+      "cpu": 0.21389775677542594,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.33203125,
+      "rendererMB": 99.8515625,
+      "rendererFPS": 20,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 449.09765625,
+      "cpu": 0.21820635468866087,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 83.5859375,
+      "rendererMB": 99.98046875,
+      "rendererFPS": 20,
+      "frameMs": 0.09999996423721313,
+      "totalMB": 449.2890625,
+      "cpu": 0.2036982153796646,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    }
+  ],
+  "movingSamples": [
+    {
+      "mainMB": 84.328125,
+      "rendererMB": 100.66015625,
+      "rendererFPS": 44,
+      "frameMs": 0.09999996423721313,
+      "totalMB": 450.640625,
+      "cpu": 0.3129194164552318,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 84.33203125,
+      "rendererMB": 101.078125,
+      "rendererFPS": 48,
+      "frameMs": 0.10000002384185791,
+      "totalMB": 451.125,
+      "cpu": 0.31141930595693534,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 84.3359375,
+      "rendererMB": 101.296875,
+      "rendererFPS": 46,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 451.3515625,
+      "cpu": 0.3160826641792882,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 84.33984375,
+      "rendererMB": 101.57421875,
+      "rendererFPS": 46,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 451.62890625,
+      "cpu": 0.301043703507538,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 84.33984375,
+      "rendererMB": 101.87890625,
+      "rendererFPS": 46,
+      "frameMs": 0.20000004768371582,
+      "totalMB": 451.93359375,
+      "cpu": 0.29144928392778835,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 84.296875,
+      "rendererMB": 102.14453125,
+      "rendererFPS": 41,
+      "frameMs": 0,
+      "totalMB": 452.1953125,
+      "cpu": 0.3239496609767528,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.72265625,
+      "rendererMB": 102.52734375,
+      "rendererFPS": 46,
+      "frameMs": 0,
+      "totalMB": 451.24609375,
+      "cpu": 0.36417139208649096,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.91796875,
+      "rendererMB": 102.796875,
+      "rendererFPS": 46,
+      "frameMs": 0.10000002384185791,
+      "totalMB": 451.61328125,
+      "cpu": 0.3362354262616819,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.91796875,
+      "rendererMB": 103.09375,
+      "rendererFPS": 44,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 452.04296875,
+      "cpu": 0.3520931170830397,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.91796875,
+      "rendererMB": 103.50390625,
+      "rendererFPS": 43,
+      "frameMs": 0,
+      "totalMB": 451.98828125,
+      "cpu": 0.3338633588216579,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.23046875,
+      "rendererMB": 104.16796875,
+      "rendererFPS": 48,
+      "frameMs": 0.10000002384185791,
+      "totalMB": 452.22265625,
+      "cpu": 0.33818655463702835,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    },
+    {
+      "mainMB": 82.42578125,
+      "rendererMB": 103.16796875,
+      "rendererFPS": 48,
+      "frameMs": 0.19999998807907104,
+      "totalMB": 451.23046875,
+      "cpu": 0.32265108816926974,
+      "processes": 5,
+      "voiceSamples": 0,
+      "voiceMedianMs": null
+    }
+  ]
+}

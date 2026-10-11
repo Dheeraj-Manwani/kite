@@ -59,7 +59,7 @@ function DesktopWindow(){
   useEffect(()=>window.kite.onViewChange((v,id)=>{location.hash=v;setRunId(id);setView(v);setRouteVersion(n=>n+1);}),[]);
   // The onboarding stage's kite wears the chosen color and liveliness too (K-15); it keeps its own sizes.
   const prefs=useSettings();
-  useEffect(()=>{if(prefs)applyKitePreferences(prefs.settings,{size:false});},[prefs]);
+  useEffect(()=>{if(prefs){applyKitePreferences(prefs.settings,{size:false});document.documentElement.classList.toggle('reduce-motion',prefs.settings.reducedMotion);}},[prefs]);
   const current=view==='agents'?'Tasks':view==='helpers'?'Helpers':view==='schedules'?'Schedules':view==='history'?'History':view==='memory'?'Memory':sections.find(s=>s.id===section)?.label??'Settings';
   // The window title names the view, so the taskbar and Alt+Tab say where you are.
   useEffect(()=>{document.title=view==='onboarding'?'Set up Kite':`Kite · ${current}`;},[view,current]);

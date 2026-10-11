@@ -20,11 +20,15 @@
   --font-text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --font-mono: Consolas, 'Cascadia Mono', monospace;
-  --fs-caption: 12px;
-  --fs-body: 13px;
-  --fs-lead: 15px;
-  --fs-title: 20px;
-  --fs-display: 28px;
+  --fs-caption: .8125rem;
+  --fs-body: .8125rem;
+  --fs-lead: .9375rem;
+  --fs-title: 1.25rem;
+  --fs-display: 1.75rem;
+  --control-min-size: 32px;
+  --motion-fast: 120ms;
+  --motion-standard: 180ms;
+  --motion-ease: cubic-bezier(.2, 0, 0, 1);
   /* Radii by register (UX-06). Windows: 4 px controls and 8 px cards, as in Windows 11. The overlay: 12 px surfaces,
      with 8 px for the controls and frames inside them. Status chips are full pills. */
   --radius-s: 4px;

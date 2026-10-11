@@ -82,10 +82,14 @@ export function useKiteLoop(refs: KiteElements) {
     function tick(now: number) {
       frame = requestAnimationFrame(tick);
       reduced = media.matches || runtime.reducedMotion;
-      const dozing = runtime.behavior === 'dozing' && useKiteStore.getState().mood === 'idle' && !runtime.panelOpen && !vr.drawing && !br.pen && !br.rest;
+      // Still/Subtle intentionally never enter Playful's dozing behavior, but a quiet kite needs the same idle limit.
+      // Keep rAF listening for voice/cursor changes; only skip decorative redraws, never an active lesson or reaction.
+      const resting = (runtime.behavior === 'dozing' || config.liveliness !== 'playful' || reduced)
+        && useKiteStore.getState().mood === 'idle' && !runtime.panelOpen && !vr.drawing && !br.pen && !br.rest
+        && !gr.anchor && !taskRuntime.anchor && !voiceRuntime.reaction && !runtime.away;
       // While paused and out of sight, a few frames a second are plenty.
       if (gone && fade <= 0 && !runtime.away && last && now - last < 250) return;
-      if (dozing && !flight && !runtime.flight && last && now - last < 48 && cursorInput.point.x === previousCursor.x + previousOrigin.x && cursorInput.point.y === previousCursor.y + previousOrigin.y) return;
+      if (resting && !flight && !runtime.flight && last && now - last < 48 && cursorInput.point.x === previousCursor.x + previousOrigin.x && cursorInput.point.y === previousCursor.y + previousOrigin.y) return;
       const renderStarted = performance.now();
       const rawDt = last ? (now - last) / 1000 : 1 / 60;
       last = now;

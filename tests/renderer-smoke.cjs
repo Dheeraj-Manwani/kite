@@ -24,7 +24,7 @@ backgroundSnapshot:async()=>({runs:[],agents:[],schedules:[],paused:false}),mail
 listBoards:async()=>[{id:'saved-tcp',messageId:42,title:'TCP diagram',createdAt:Date.now(),thumbnail:null}],reopenBoard:id=>ipcRenderer.invoke('test:reopenBoard',id),boardThumbnail:(id,png)=>ipcRenderer.send('test:thumbnail',id,png),
 boardStarted:(id,key)=>ipcRenderer.send('test:boardStarted',id,key),
 boardCue:(id,key,expected,actual)=>ipcRenderer.send('test:boardCue',id,key,expected,actual),
-listenerCounts:()=>Object.fromEntries(ipcRenderer.eventNames().map(n=>[n,ipcRenderer.listenerCount(n)])),listHistory:async()=>[{id:'history-test',started_at:Date.now(),preview:'A marked chart',models:'Test model',count:1}],historyScreenshot:async id=>id===42?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z/C/HgAGgwJ/lK3Q6wAAAABJRU5ErkJggg==':null,historyDetail:async()=>({messages:[{id:42,role:'user',content:'What is this?',model:'Test model',total_ms:120,attachments:1,annotation_json:JSON.stringify({marks:[{markType:'enclosure'}]})}],tools:[{id:1,message_id:42,tool:'create_note',decision:'approved',duration_ms:30,summary:'Save note?',result_json:'Saved'}]}),deleteHistory:async()=>({ok:true}),exportHistory:async()=>({ok:true}),reportFrame:()=>{},logEvent:()=>{},setHotkeyRecording:()=>{},focusOverlay:()=>{},getAbout:async()=>({version:'1.0.0',updateStatus:'Up to date',updateReady:false}),aboutAction:a=>ipcRenderer.send('test:about',a),openKeyPage:()=>{},releaseOverlay:()=>{},onAppEvent:cb=>subscribe('app:event',cb),onViewChange:cb=>subscribe('view:change',cb),openView:view=>ipcRenderer.send('test:openView',view),
+listenerCounts:()=>Object.fromEntries(ipcRenderer.eventNames().map(n=>[n,ipcRenderer.listenerCount(n)])),listHistory:async()=>[{id:'history-test',started_at:Date.now(),preview:'A marked chart',models:'Test model',count:1}],historyScreenshot:async id=>id===42?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z/C/HgAGgwJ/lK3Q6wAAAABJRU5ErkJggg==':null,historyDetail:async()=>({messages:[{id:42,role:'user',content:'What is this?',model:'Test model',total_ms:120,attachments:1,annotation_json:JSON.stringify({marks:[{markType:'enclosure'}]})}],tools:[{id:1,message_id:42,tool:'create_note',decision:'approved',duration_ms:30,summary:'Save note?',result_json:'Saved'}]}),deleteHistory:async()=>({ok:true}),exportHistory:async()=>({ok:true}),reportFrame:(fps,ms)=>ipcRenderer.send('test:frame',fps,ms),logEvent:()=>{},setHotkeyRecording:()=>{},focusOverlay:()=>{},getAbout:async()=>({version:'1.0.0',updateStatus:'Up to date',updateReady:false}),aboutAction:a=>ipcRenderer.send('test:about',a),openKeyPage:()=>{},releaseOverlay:()=>{},onAppEvent:cb=>subscribe('app:event',cb),onViewChange:cb=>subscribe('view:change',cb),openView:view=>ipcRenderer.send('test:openView',view),
 listMemory:()=>ipcRenderer.invoke('test:memoryList'),editMemory:(id,patch)=>ipcRenderer.invoke('test:memoryEdit',id,patch),deleteMemory:id=>ipcRenderer.invoke('test:memoryDelete',id),exportMemory:async()=>({ok:true}),
 undoMemory:token=>ipcRenderer.invoke('test:memoryUndo',token),onMemoryChanged:cb=>subscribe('memory:changed',cb),letsFly:from=>ipcRenderer.send('test:fly',from),getSettings:()=>ipcRenderer.invoke('test:settings'),onSettingsChanged:cb=>subscribe('settings:changed',cb),
 updateSettings:patch=>ipcRenderer.invoke('test:update',patch),hasKey:async()=>true,setKey:async()=>({ok:true}),deleteKey:async()=>({ok:true}),testKey:async()=>({status:'ok'}),refreshModels:async()=>({ok:true}),refreshVoices:async()=>({ok:true}),previewVoice:async()=>({ok:true}),
@@ -43,6 +43,7 @@ app.whenReady().then(async()=>{
   const typedSends=[], continued=[], permissionReplies=[], permissionControls=[];let reviewCard, typedId=600, conversationNumber=0, testConversation='live-test', rejectTyped=false;
   let replyTargets={selected:{kind:'conversation'},choices:[{target:{kind:'conversation'},label:'This conversation',detail:'Ask Kite a question'}]};
   const targetChoices=[];
+  const frames=[];ipcMain.on('test:frame',(_event,fps,ms)=>frames.push({fps,ms}));
   const typedTargets=[],reopenedBoards=[];
   ipcMain.handle('test:reopenBoard',(_event,id)=>{reopenedBoards.push(id);return {ok:true};});
   ipcMain.handle('test:targets',()=>replyTargets);
@@ -96,7 +97,17 @@ app.whenReady().then(async()=>{
     // Kite size (design.md K-14): Standard, Large, and Extra large.
     assert.deepEqual(await sjs("[...document.querySelector('select[aria-label=\"Kite size\"]').options].map(o=>o.textContent)"),['Standard','Large','Extra large']);
     await sjs("const k=document.querySelector('select[aria-label=\"Kite size\"]');k.value='large';k.dispatchEvent(new Event('change',{bubbles:true}));");await delay(80);
-    assert.equal(snapshot.settings.kiteSize,'large');snapshot.settings.kiteSize='standard';
+    assert.equal(snapshot.settings.kiteSize,'large');
+    await sjs("document.querySelector('.kite-shape-comparison').open=true");
+    assert.deepEqual(await sjs("[...document.querySelectorAll('.kite-shape-options svg')].map(el=>el.getAttribute('aria-label'))"),['Current shape, large size','Simpler diamond, large size']);
+    assert.notEqual(await sjs("document.querySelectorAll('.shape-sail')[0].getAttribute('d')"),await sjs("document.querySelectorAll('.shape-sail')[1].getAttribute('d')"));
+    fs.writeFileSync(path.join(temporary,'kite-shape-comparison.png'),(await settings.webContents.capturePage()).toPNG());
+    snapshot.settings.reducedMotion=true;settings.webContents.send('settings:changed',snapshot);await delay(80);
+    assert.equal(await sjs("document.documentElement.classList.contains('reduce-motion')"),true,'motion preference applies to desktop windows');
+    assert.equal(await sjs("getComputedStyle(document.querySelector('.side-item')).transitionDuration"),'0s');
+    snapshot.settings.reducedMotion=false;settings.webContents.send('settings:changed',snapshot);await delay(80);
+    assert.notEqual(await sjs("getComputedStyle(document.querySelector('.side-item')).transitionDuration"),'0s');
+    snapshot.settings.kiteSize='standard';
     // Liveliness and kite color (K-15), with a live preview of the color; the logo in the sidebar stays rose.
     assert.deepEqual(await sjs("[...document.querySelector('select[aria-label=\"Motion\"]').options].map(o=>o.textContent)"),['Still','Subtle','Playful']);
     assert.deepEqual(await sjs("[...document.querySelector('select[aria-label=\"Placement\"]').options].map(o=>o.textContent)"),['At screen edge','Follow pointer','Show when invoked']);
@@ -830,9 +841,13 @@ app.whenReady().then(async()=>{
     const settled=await kiteFrame();
     assert.ok(Math.hypot(resting.x-settled.x,resting.y-settled.y)<.01,'no idle floating or pointer following at screen edge');
     assert.equal(await js("document.querySelector('.kite-sail').getAttribute('d')"),sailAtRest,'no perpetual sail breathing');
+    overlay.webContents.send('screen:event',{type:'looking',active:false,hidden:false,token:'idle-polish'});
+    await delay(1500);
+    assert.ok(frames.at(-1).fps>=15&&frames.at(-1).fps<=22,'quiet Subtle mode limits redraws without needing Playful dozing: '+JSON.stringify(frames.slice(-3)));
     voice(501,{type:'model:changed'});voice(501,{type:'tts:start'});
     voice(501,{type:'llm:delta',text:'## A comfortable answer\nYou can read all of this immediately, even while the voice is still on the first word.\n\n1. Expand for more room.\n2. Make the text larger.\n3. Minimize and come back later.'});
     voice(501,{type:'tts:chunk',audio:new Float32Array(44100*8).buffer});voice(501,{type:'tts:done'});voice(501,{type:'llm:done'});await delay(300);
+    await delay(600);assert.ok(frames.at(-1).fps>=50,'active speech wakes the frame loop');
     const answerPosition=await js("document.querySelector('.speech-bubble').style.translate");
     snapshot.settings.kitePlacement='pointer';overlay.webContents.send('settings:changed',snapshot);
     overlay.webContents.send('cursor:update',{x:600,y:450},{origin:{x:0,y:0},display:{x:0,y:0,width:760,height:960}});await delay(200);
@@ -928,6 +943,10 @@ app.whenReady().then(async()=>{
     await js(`(()=>{const s=document.querySelector('[aria-label="Chat model"]');s.value=${JSON.stringify(JSON.stringify([nextModel.provider,nextModel.id]))};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);await delay(100);
     assert.equal(snapshot.settings.model.id,nextModel.id);assert.equal(await js("document.querySelector('#conversation-reply').value"),'Explain this without losing my place');
     assert.equal(await js("document.querySelector('.bubble-reply')?.textContent"),previousAnswer);
+    voice(typedId+1000,{type:'guide:announce'});voice(typedId+1000,{type:'llm:delta',text:'Click Insert. This belongs to the lesson.'});voice(typedId+1000,{type:'llm:done'});await delay(70);
+    assert.equal(await js("document.querySelector('.speech-bubble').getAttribute('aria-hidden')"),'false','lesson narration cannot hide an open conversation');
+    assert.equal(await js("document.querySelector('.bubble-reply')?.textContent"),previousAnswer,'lesson narration cannot replace the answer being read');
+    assert.equal(await js("document.querySelector('#conversation-reply').value"),'Explain this without losing my place');
     replyTargets={selected:null,choices:[replyTargets.choices[0],{target:{kind:'guide',id:71},label:'Guide: Insert picture',detail:'Step 2 of 3 · Click Insert.',resumable:true},{target:{kind:'board',id:72,revision:'4'},label:'Whiteboard: Lift',detail:'Part 3 of 5 · paused',resumable:true,savedId:'saved-tcp'}]};
     overlay.webContents.send('conversation:targetsChanged',replyTargets);await delay(80);
     const sendsBefore=typedSends.length;await js("document.querySelector('.conversation-composer').requestSubmit()");await delay(50);
@@ -972,6 +991,63 @@ app.whenReady().then(async()=>{
     assert.equal(await js("document.querySelector('#conversation-reply').value"),'');
     await resumedHistory.webContents.executeJavaScript("[...document.querySelectorAll('.conversation-head button')].find(b=>b.textContent==='Continue conversation').click()");await delay(100);
     assert.equal(await js("document.querySelector('#conversation-reply').value"),'Keep this draft');resumedHistory.destroy();
+    // Phase 7: real Chromium zoom, keyboard navigation, OS motion preference and accessibility tree.
+    overlay.webContents.send('screen:event',{type:'looking',active:false,hidden:false,token:'phase7'});
+    overlay.webContents.setZoomFactor(2);await delay(250);
+    assert.ok(await js("(()=>{const r=document.querySelector('.speech-bubble').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()"),'200% zoom brings the retained panel inside the viewport');
+    assert.equal(await js("document.querySelector('#conversation-reply').value"),'Keep this draft');
+    assert.equal(await js("document.querySelector('.bubble-body').tabIndex"),0,'keyboard users can enter and scroll the messages');
+    await js("document.querySelector('.bubble-body').focus()");overlay.webContents.focus();
+    overlay.webContents.sendInputEvent({type:'keyDown',keyCode:'Tab'});overlay.webContents.sendInputEvent({type:'keyUp',keyCode:'Tab'});await delay(50);
+    assert.ok(await js("(()=>{const el=document.activeElement,r=el.getBoundingClientRect();return el!==document.querySelector('.bubble-body')&&r.top>=0&&r.bottom<=innerHeight})()"),'Tab reaches the next visible control at 200% zoom');
+    overlay.webContents.debugger.attach('1.3');
+    const tree=await overlay.webContents.debugger.sendCommand('Accessibility.getFullAXTree');
+    assert.ok(tree.nodes.some(n=>!n.ignored&&n.role?.value==='region'&&n.name?.value==='Conversation messages'));
+    assert.ok(tree.nodes.some(n=>!n.ignored&&n.role?.value==='textbox'&&n.name?.value),'reply has an accessible name');
+    for(const [name,features] of [['light',[{name:'prefers-color-scheme',value:'light'}]],['dark',[{name:'prefers-color-scheme',value:'dark'}]],['contrast',[{name:'forced-colors',value:'active'}]]]) {
+      await overlay.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[...features,{name:'prefers-reduced-motion',value:'reduce'}]});await delay(80);
+      assert.equal(await js("getComputedStyle(document.querySelector('.speech-bubble')).transitionDuration"),'0s');
+      assert.equal(await js("getComputedStyle(document.querySelector('.conversation-composer button')).transitionDuration"),'0s');
+      fs.writeFileSync(path.join(temporary,`polish-zoom-${name}.png`),(await overlay.webContents.capturePage()).toPNG());
+    }
+    await overlay.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[]});overlay.webContents.debugger.detach();
+    overlay.webContents.setZoomFactor(1);await delay(120);
+    assert.equal(await js("document.querySelector('#conversation-reply').value"),'Keep this draft');
+    const beforeKeyboardSend=typedSends.length;
+    await js("document.querySelector('#conversation-reply').focus()");
+    overlay.webContents.sendInputEvent({type:'keyDown',keyCode:'Return'});overlay.webContents.sendInputEvent({type:'keyUp',keyCode:'Return'});await delay(150);
+    assert.equal(typedSends.length,beforeKeyboardSend+1,'Enter submits through the real keyboard handler');
+    assert.equal(typedSends.at(-1),'Keep this draft');
+    overlay.webContents.setZoomFactor(2);
+    voice(typedId,{type:'tool:approvalRequired',approval:{...card,approvalId:'zoom-approval'}});await delay(150);
+    await js("document.querySelector('.approval-buttons button:first-child').focus()");
+    overlay.webContents.sendInputEvent({type:'keyDown',keyCode:'Tab'});overlay.webContents.sendInputEvent({type:'keyUp',keyCode:'Tab'});await delay(50);
+    assert.equal(await js("document.activeElement.textContent"),'Cancel');
+    assert.ok(await js("(()=>{const r=document.activeElement.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight})()"),'permission Cancel stays reachable at 200% zoom');
+    fs.writeFileSync(path.join(temporary,'polish-zoom-permission.png'),(await overlay.webContents.capturePage()).toPNG());
+    overlay.webContents.sendInputEvent({type:'keyDown',keyCode:'Return'});overlay.webContents.sendInputEvent({type:'char',keyCode:'\r'});overlay.webContents.sendInputEvent({type:'keyUp',keyCode:'Return'});await delay(80);
+    assert.deepEqual(decisions.at(-1),{id:'zoom-approval',approved:false},'keyboard Cancel rejects the exact waiting action');
+    voice(typedId,{type:'tool:decision',approval:{...card,approvalId:'zoom-approval'},decision:'denied'});await delay(60);
+    await js("[...document.querySelectorAll('.bubble-header button')].find(b=>b.textContent==='Close').click()");await delay(60);
+    overlay.webContents.send('task:state',{...taskView,id:900,status:'paused',target:null,action:null});await delay(150);
+    assert.ok(await js("(()=>{const r=document.querySelector('.task-card').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()"),'task controls fit at 200% zoom');
+    await js("document.querySelector('.task-stop').focus()");
+    overlay.webContents.sendInputEvent({type:'keyDown',keyCode:'Return'});overlay.webContents.sendInputEvent({type:'char',keyCode:'\r'});overlay.webContents.sendInputEvent({type:'keyUp',keyCode:'Return'});await delay(60);
+    assert.equal(taskActions.at(-1),'stop','keyboard stops the displayed task');
+    fs.writeFileSync(path.join(temporary,'polish-zoom-task.png'),(await overlay.webContents.capturePage()).toPNG());
+    overlay.webContents.send('task:state',null);
+    overlay.webContents.send('guide:state',{...view,id:901,status:'paused',rect:null,display:null});await delay(120);
+    assert.ok(await js("(()=>{const r=document.querySelector('.guide-card').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()"),'guide controls fit at 200% zoom');
+    overlay.webContents.send('guide:state',null);
+    overlay.webContents.send('board:state',{...boardView,id:902,status:'paused',drawing:null});await delay(200);
+    assert.ok(await js("(()=>{const r=document.querySelector('.board').getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight})()"),'whiteboard fits at 200% zoom');
+    assert.ok(await js("(()=>{const r=document.querySelector('.board-close').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()"),'Close stays outside the scrolling whiteboard tools');
+    assert.equal(await js("document.querySelector('.board-tools').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,pointerId:99}))"),true,'toolbar scrolling is not intercepted as a board drag');
+    await js("[...document.querySelectorAll('.board-tools button')].find(b=>b.textContent==='Save').focus()");await delay(60);
+    assert.ok(await js("(()=>{const r=document.activeElement.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()"),'Tab/focus can bring the last whiteboard tool into view');
+    fs.writeFileSync(path.join(temporary,'polish-zoom-board.png'),(await overlay.webContents.capturePage()).toPNG());
+    overlay.webContents.send('board:state',null);
+    overlay.webContents.setZoomFactor(1);
     overlay.webContents.send('conversation:open',{id:null,messages:[],reason:'deleted'});await delay(100);
     assert.equal(await js("document.querySelector('.speech-bubble').getAttribute('aria-hidden')"),'true','history deletion removes retained chat and drafts');
     assert.deepEqual(errors.filter(e=>!e.includes('NotAllowedError')),[]);

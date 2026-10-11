@@ -8,6 +8,8 @@ import { react } from '../voice/runtime';
 import { ringPaths } from '../guide/ring';
 import { taskRuntime } from './runtime';
 import { useKiteScale, useSettings } from '../hooks/useSettings';
+import { useViewport } from '../hooks/useViewport';
+import { visibleDisplay } from '../../shared/viewport';
 const ended = (view: TaskView) => ['done', 'failed', 'stopped'].includes(view.status);
 const heading: Partial<Record<TaskView['status'], string>> = { done: 'Done', failed: 'Couldn’t finish', stopped: 'Stopped', paused: 'Paused', approval: 'Your OK', asking: 'Question', waiting: 'Your turn' };
 const phaseMark = { done: '✓', active: '●', pending: '○', yours: 'You' } as const;
@@ -47,7 +49,8 @@ export function TaskLayer() {
   }, []);
   const geometry = cursorInput.geometry, origin = geometry?.origin ?? { x: 0, y: 0 };
   const local = (r: ScreenBounds) => ({ ...r, x: r.x - origin.x, y: r.y - origin.y });
-  const display = view?.display ? local(view.display) : geometry ? local(geometry.display) : { x: 0, y: 0, width: innerWidth, height: innerHeight };
+  const viewport = useViewport();
+  const display = visibleDisplay(view?.display ? local(view.display) : geometry ? local(geometry.display) : { x: 0, y: 0, ...viewport }, viewport);
   const target = view?.target && !ended(view) && view.status !== 'paused' ? local(view.target) : null;
   const scale = useKiteScale();
   const layout = useMemo(() => target ? layoutGuide(target, display, { width: 0, height: 0 }, scale) : null,

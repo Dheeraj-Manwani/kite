@@ -17,7 +17,11 @@ This plan covers **22 issues**. Each issue explains the problem, the proposed fi
 
 ### Implementation progress — 11 October 2026
 
-**Phases 1–4 are built. Conversation, capture-policy, native focus, and permission checks have passed; wider desktop review is still pending.**
+**Phases 1–7 are built. Conversation, capture-policy, native focus, permission, task, reply-target and visual/accessibility renderer checks have passed; wider desktop and user review is still pending.**
+
+Phase 5 keeps task input and files beside the conversation. Phase 6 adds **Reply to**, a compact chat model menu, and connected guide/whiteboard cards. Choosing a model keeps your draft and applies to the next question. A question about a guide or selected board item keeps its place. See each phase below for examples and limits.
+
+Phase 7 makes control sizes, focus and motion more consistent, keeps helper panels reachable in a smaller viewport, and adds a kite-shape comparison in General settings. Built does not yet mean that Narrator, the actual monitor setup or user comfort has been verified.
 
 - New installs use **Subtle** motion and **At screen edge** placement. Kite settles without an idle floating or breathing loop. **Still** uses steady signals; **Playful** keeps optional character movement. Older Calm / Lively preferences become Subtle / Playful.
 - Answers stay in place when the pointer moves, including across displays. Text appears as soon as it arrives, without waiting for speech.
@@ -468,7 +472,7 @@ This follows the useful distinction between [Raycast's quick answers and full ch
 - Explain fallback briefly; keep key setup in Settings.
 - Label old screenshots and make refresh explicit.
 
-**Example:** While viewing a finished conversion, “try again” refers to that task. Changing the chat model does not restart the conversion.
+**Example:** Choose “Task: Convert invoice,” then ask “Why is the PDF still large?” Kite explains the saved file size and whether it met the requested size. Use the task's controls to retry. Changing the chat model does not restart the conversion.
 
 **Done when:** The user can tell what their reply will affect.
 
@@ -726,24 +730,44 @@ Basic readability, keyboard access, and contrast belong in every phase. Phase 7 
 
 ### Phase 6 — Make it clear what you are talking to
 
+**Status — 11 October 2026:** Built. Automated routing, conversation and Windows checks pass. Real microphone/provider use, Narrator and the user's “feels good” review are still pending.
+
 **Goal:** Conversations, tasks, guides, and whiteboards should stay connected without mixing up replies.
 
 **What we will build:**
 
-- [ ] Label the reply target: This conversation, a named task, or a named whiteboard.
-- [ ] Offer a short target chooser when several tasks are active and the reply is unclear.
-- [ ] Add a small model menu near the conversation title.
-- [ ] Preserve the conversation and draft when changing models.
-- [ ] Explain a fallback model in a short message.
-- [ ] Add guide and whiteboard items to the conversation with Open, Resume, and Ask about this.
-- [ ] Preserve the guide step or board selection during a follow-up.
-- [ ] Offer task-result follow-ups only where Kite has the required capability.
+- [x] Label the reply target: This conversation, a named task, or a named whiteboard.
+- [x] Offer a short target chooser when several tasks are active and the reply is unclear.
+- [x] Add a small model menu near the conversation title.
+- [x] Preserve the conversation and draft when changing models.
+- [x] Explain a fallback model in a short message.
+- [x] Add guide and whiteboard items to the conversation with Open, Resume, and Ask about this.
+- [x] Preserve the guide step or board selection during a follow-up.
+- [x] Offer task-result follow-ups only where Kite has the required capability.
 
 **What this fixes:** Replies going to an unclear target, disruptive model changes, and lessons feeling separate from chat. Covers UX-R18 and R20, with the result-follow-up part of R17.
 
 **What will feel better:** You will know what “this,” “try again,” or “why?” refers to, and you can move between explaining and doing without starting over.
 
 **Example:** While Kite points to Word's Insert tab, ask “Why this tab?” It explains and returns to the same step. Choosing another chat model keeps your draft and does not restart a running task.
+
+### What Phase 6 now does
+
+- **Know where a reply goes:** The reply box shows **Reply to**. Choose This conversation, a named guide, a whiteboard, or a task. A newly opened guide, board or desktop task becomes the target. Background-task cards offer **Ask about status or file size**.
+- **Clarify short replies:** With several possible items and no deliberate choice, “continue,” “try again” or “why this?” asks you to choose. A typed draft stays in the box. An ordinary complete question can still go to the conversation.
+- **Keep model changes quiet:** The small menu shows models from providers you have set up. The next question uses your choice; the current reply, draft, waiting permission and running task continue. Each generated reply keeps its actual model label. A backup model is explained in one short message.
+- **Keep lessons connected:** Guide and board cards have Open, Resume when paused, and Ask about this. Open returns to the existing desktop item without cutting its narration. Lesson speech keeps the visible conversation and draft. Asking about it produces a text explanation and keeps the guide step or selected board elements. It does not replace the lesson or run another task.
+- **Keep useful references:** Closed items keep their last visible position in the conversation. A saved board offers Open saved board. A stopped guide has no Resume button. These conversation cards last for this app session; saved boards remain in History.
+- **Respect changed items:** Closing or replacing an item never sends its reply to a different one. If a selected board element changes, choose the named board again before replying. Questions about a waiting action remain bound to that permission card.
+- **Offer useful result follow-ups:** Ask a document task about its status, how to save its output, or why its file size missed the target. Answers use the task's recorded output. Approving, stopping and retrying still use its named controls.
+
+**Another example:** Select the Sail on a whiteboard and ask “How does this catch wind?” The explanation uses that selection. The board stays paused at the same part. Resume continues the lesson; it does not send the unfinished text in your reply box.
+
+**Why this approach:** The existing [Raycast chat and model controls][S2] and [HeyClicky contextual follow-ups and walkthrough fixes][S3] informed the connected conversation. Kite adds an explicit Reply to label because it can have desktop work and background work at the same time. Keeping explanations separate from changing work is our choice to make short replies predictable.
+
+**Practical limits:** Task follow-ups currently explain status, saving and file-size metadata. They cannot read a PDF's contents or change a task through a chat reply. Read full Gmail briefings and job shortlists in Open task. Live guides and boards preserve their place during an explanation; reopening a closed saved board replays it. Stopped guides cannot be resumed. Conversation item links are kept for up to 30 conversations and 20 items per conversation in the current app session. Asking to change a lesson or start different work uses This conversation. Ambiguity detection covers common short English replies; the visible target chooser is always available for other wording.
+
+**Checked in this phase:** Routing checks reject unclear replies and stale item IDs. Voice checks keep the target and model captured at the start of a hold, retain board marks and keep explanations free of action tools. Renderer checks cover model/draft preservation, target choice, guide Resume, changed board selections and closed references. A real Electron fixture checks named task follow-ups, unchanged waiting tasks after an unclear reply, model changes without a preview or history reset, automatic board targeting, closed board references and denied access from an unrelated window. These use synthetic content and mocked provider responses; live-provider and human desktop review remain separate checks.
 
 **Ready to move on when:** Replies affect the visible target; ambiguous replies ask for clarification; model changes preserve work; and guide or board follow-ups keep their place.
 
@@ -753,20 +777,56 @@ Basic readability, keyboard access, and contrast belong in every phase. Phase 7 
 
 **What we will build and check:**
 
-- [ ] Finish shared button, field, card, icon, spacing, and typography styles.
-- [ ] Apply one consistent set of short transitions to the new surfaces.
-- [ ] Compare the current kite shape with a simpler alternative at real desktop size.
-- [ ] Check light mode, dark mode, high contrast, large text, and motion off.
-- [ ] Test keyboard-only use, Narrator, different monitor scaling, and monitor removal.
+- [x] Finish shared button, field, card, icon, spacing, and typography styles.
+- [x] Apply one consistent set of short transitions to the new surfaces.
+- [ ] Compare the current kite shape with a simpler alternative at real desktop size. The comparison preview is built; people's preference is still pending.
+- [ ] Check light mode, dark mode, high contrast, large text, and motion off. Renderer checks at 200% zoom pass; Windows-level text-size and contrast review is still pending.
+- [ ] Test keyboard-only use, Narrator, different monitor scaling, and monitor removal. Synthetic keyboard checks pass; the physical desktop review is still pending.
 - [ ] Compare the old and new experience with the user and a small group of other people.
-- [ ] Recheck idle CPU, memory, and voice responsiveness.
-- [ ] Record Built, Works, and Feels good separately, then update the main design document.
+- [ ] Recheck idle CPU, memory, and voice responsiveness. Idle CPU/memory are measured below; live microphone/provider responsiveness still needs a real voice session.
+- [x] Record Built, Works, and Feels good separately, then update the main design document.
 
 **What this fixes:** Inconsistent appearance, unreadable or unreachable controls, remaining animation roughness, and declaring a feature done before people can comfortably use it. Covers UX-R01, R21, and R22; accessibility and user review also apply in every earlier phase.
 
 **What will feel better:** The whole app will feel like one thoughtfully designed companion, including when you use larger text or prefer the keyboard.
 
 **Example:** Increase Windows text size, turn motion off, and complete a conversation plus a task using the keyboard. The answer stays readable and approval buttons remain reachable.
+
+**Implementation update — 11 October 2026:**
+
+- **Easier controls:** Buttons and text fields share a 32 px minimum height, the same focus ring, and common color feedback. Shared captions now use 13 px instead of 12 px. Existing icons, spacing, borders and rounded corners keep using the shared design styles.
+- **Calmer transitions:** Controls use 120 ms feedback; guide fades and task progress use 180 ms. These timings are our choices for Kite. The guide card changes position directly, so it does not slide across something you are trying to click.
+- **Motion off everywhere:** Kite's Reduce motion setting now applies to Settings and the task library as well as the overlay. Windows' reduced-motion preference stops CSS animation and transitions, including loading dots and decorative pseudo-elements. The kite and board already read that preference for their drawing loops.
+- **Less idle work:** A quiet, stationary kite in Still or Subtle can redraw about 20 times a second instead of 60. Listening, speech and active lessons use the normal fast loop. Suppressed reactions now expire, so an old animation state cannot keep quiet mode busy forever. The renderer check verifies both resting at the lower rate and waking during speech.
+- **Keyboard reading:** Tab can enter the message area, where the arrow keys and Page Up / Page Down can scroll. It has the screen-reader name **Conversation messages**. Focus stays visible, including in high contrast.
+- **More room at large zoom:** The conversation keeps its draft and adjusts its bounds when the viewport changes. Narrow headers wrap. A short screen uses one main scroll area to reach the answer and controls. Tasks, guides and boards also fit the available viewport instead of keeping the old monitor dimensions. Whiteboard tools can scroll sideways while **Close** stays visible.
+- **A shape comparison:** Open **Settings → General → Compare kite shapes**. The current sail and a simpler diamond appear at your selected Kite size and color, without movement. This makes the difference easier to judge. The live kite keeps its current shape until we review the alternatives.
+
+**Why these choices make sense:** [Windows motion guidance][S5] recommends consistent, brief feedback that helps explain an interaction. [Microsoft's text-control guidance][S7] supports using appropriate, familiar controls for reading, typing and choosing from a list. [W3C focus guidance][S10] explains why a focused control must stay visible. The preview, 32 px control minimum and exact transition timings are Kite's implementation choices; these sources do not promise that users will prefer them.
+
+**Built, Works, and Feels good are separate:**
+
+- **Built:** The shared polish, motion preference fix, keyboard reading, viewport recovery and shape preview are implemented.
+- **Works:** 54 unit tests, type checking and lint pass. The real bundled renderer, Windows task/conversation integration and Windows startup checks pass. Renderer checks include light/dark/high contrast with motion off at 200% zoom, named controls in Chromium's accessibility tree, native keyboard reply submission, permission cancellation and task Stop. Enlarged conversation, permission, task and board screenshots were also inspected. These use synthetic content and do not substitute for Narrator or real user testing.
+- **Feels good:** Still needs your review and a small group comparison. A passing test cannot decide whether the kite shape, spacing or tone feels right to you.
+
+**Performance check on this workstation:**
+
+- The [first Phase 7 measurement](performance/ui-redesign-phase7-first-measurement.json) found a still-looking kite redrawing at 60 frames per second. The idle fix removes that unnecessary work.
+- The [repeat measurement](performance/ui-redesign-phase7.json) records **20 idle redraws per second, about 0.22% CPU, and 448 MB total process memory**. The main process accounts for about 83 MB; renderer processes account for about 99 MB. The total also includes Electron's other processes.
+- The [older saved measurement](performance/ui-redesign-before.json), from 29 September, recorded about 430 MB total memory. The current reading is about 18 MB higher. Different runs and changes across the redesign make this an open comparison, not proof of a memory leak or proof that memory has not regressed. Repeat longer conversations, boards and task sessions on the same setup before closing the memory check.
+- Each measurement uses a fresh profile, no provider keys, a denied microphone, 35 seconds to settle, then twelve one-second samples for each cursor condition. CPU adds the app's process measurements; the memory total can count shared pages more than once. No real voice latency was measured. The renderer's simulated speech wake-up check is separate from microphone and provider responsiveness.
+
+**A simple review to do on the actual desktop:**
+
+1. Ask for an explanation. Increase answer text with **A+**, select a sentence, minimize and reopen it. The answer and selection should stay useful without unexpected movement.
+2. Turn on **Reduce motion**. Open Settings, a task and a board. Nothing should keep waving or sliding for decoration; the status should still be understandable.
+3. Press **Ctrl + Alt + K** to reach Kite's controls. Use Tab to read, type a follow-up and open a task. Reach **Cancel** on a permission request without a mouse.
+4. Turn on Narrator. Check that the reply box, model, Reply to choice and permission buttons have useful names. A streamed reply should not repeatedly interrupt what Narrator is reading.
+5. Increase Windows text size and try differently scaled monitors. Move to another monitor, then disconnect the monitor holding a panel. Every important control must stay reachable. Renderer zoom tests do not prove these native Windows cases.
+6. Compare both shapes at normal screen zoom. Record **easy to spot**, **too distracting**, or **hard to recognize**, with one example. Have at least five people try the same everyday journeys on old and new builds, alternating which build they try first.
+
+**Practical limits:** Narrator, real microphone/provider latency, Windows text-size behavior, mixed monitor scaling and physical monitor removal are still unverified. Longer-session memory comparison is also open. The shape preview compares silhouettes at rest; it does not compare two fully animated characters. These checks and user acceptance remain open, so this phase does not declare the redesign finished.
 
 **Ready to call the redesign complete when:** The everyday journeys below work on the real setup, the user accepts the experience, and any remaining limitations are written down. Screenshots and automated tests alone are not enough.
 

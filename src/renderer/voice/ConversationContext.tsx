@@ -30,7 +30,7 @@ export function ChatModelMenu({ snapshot }: { snapshot: SettingsSnapshot | null 
         setBusy(true); setNotice(''); setFailed(false);
         void window.kite.selectChatModel({ provider: model.provider, id: model.id }).then(result => { setFailed(!result.ok); setNotice(result.ok ? `${model.label} will answer your next question.` : result.error ?? 'Couldn’t change the model.'); }).catch(() => { setFailed(true); setNotice('Couldn’t change the model.'); }).finally(() => setBusy(false));
       }}>
-      {!models.some(model => key(model) === key(current)) && <option value={key(current)}>{modelLabel(snapshot)} · Set up provider</option>}
+      {!models.some(model => key(model) === key(current)) && <option value={key(current)}>{modelLabel(snapshot)} · {snapshot.keys[current.provider] ? 'Custom model' : 'Set up provider'}</option>}
       {models.map(model => <option key={key(model)} value={key(model)}>{model.label}</option>)}
     </select></label>
     {notice && <small className={failed ? undefined : 'sr-only'} role="status">{notice}</small>}

@@ -4,6 +4,7 @@ import { Keycaps } from './Keycaps';
 import { sections, type Section } from './sections';
 import { configurableTools, kiteSkins, livelinessLevels, kitePlacements, type ConfigurableTool, type KiteSize, type KiteSkin, type Liveliness, type KitePlacement } from '../../shared/release';
 import { SailMark } from '../kite/SailMark';
+import { KiteShapeComparison } from './KiteShapeComparison';
 import { routeVision } from '../../shared/vision';
 import type { AboutInfo, AppSettings, ModelSelection, OperationResult, ProviderId, SettingsSnapshot } from '../../shared/types';
 import { BusyDots, LockIcon, Working } from '../icons';
@@ -98,6 +99,7 @@ export function SettingsView({ section = 'general' }: { section?: Section }) {
         <span className="kite-color-preview" data-skin={s.kiteSkin ?? 'rose'} aria-hidden="true"><SailMark size={22} live /></span>
         <select aria-label="Kite color" value={s.kiteSkin ?? 'rose'} onChange={e => update({ kiteSkin: e.target.value as KiteSkin })}>
           {kiteSkins.map(skin => <option key={skin} value={skin}>{skinLabels[skin]}</option>)}</select></Row>
+      <KiteShapeComparison size={s.kiteSize ?? 'standard'} />
     </Group>);
     case 'models': return shell(<>
       <Group title="Providers" hint="Groq turns your voice into text. Add at least one more provider for answers. Keys stay encrypted on this computer.">

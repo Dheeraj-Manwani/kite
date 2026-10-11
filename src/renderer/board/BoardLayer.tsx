@@ -12,6 +12,8 @@ import { BoardPlayer } from './player';
 import { boardRuntime } from './runtime';
 import { exportPng } from './export';
 import { useBoardEditor } from './BoardEditor';
+import { useViewport } from '../hooks/useViewport';
+import { fitFrame, visibleDisplay } from '../../shared/viewport';
 /** Written line by line; the player clips each line while it is being "handwritten". */
 function Lines({ block, color, clip, order, animated = true, appearance }: { block: TextBlock; color: string; clip: string; order: number; animated?: boolean; appearance?: BoardAppearance }) {
   const letters = appearance?.handwriting && handwritingStrokes(block);
@@ -66,9 +68,9 @@ export function BoardPaper({ appearance, prefix }: { appearance: BoardAppearance
 /** Where a new board opens on the display under the cursor; `presenting`: the large presentation panel. */
 function initialFrame(presenting = false): ScreenBounds {
   const g = cursorInput.geometry, origin = g?.origin ?? { x: 0, y: 0 };
-  const d = g ? { x: g.display.x - origin.x, y: g.display.y - origin.y, width: g.display.width, height: g.display.height } : { x: 0, y: 0, width: innerWidth, height: innerHeight };
+  const d = visibleDisplay(g ? { x: g.display.x - origin.x, y: g.display.y - origin.y, width: g.display.width, height: g.display.height } : { x: 0, y: 0, width: innerWidth, height: innerHeight }, { width: innerWidth, height: innerHeight });
   const { width, height } = panelSize(d, presenting);
-  return { x: Math.round(d.x + (d.width - width) / 2), y: Math.round(d.y + Math.max(presenting ? 8 : 24, (d.height - height) / 2 - (presenting ? 0 : 16))), width, height };
+  return fitFrame({ x: Math.round(d.x + (d.width - width) / 2), y: Math.round(d.y + Math.max(presenting ? 8 : 24, (d.height - height) / 2 - (presenting ? 0 : 16))), width, height }, { width: innerWidth, height: innerHeight });
 }
 const near = (a: Camera, b: Camera) => Math.abs(a.scale - b.scale) < 1e-4 && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
 /** How long the camera takes to move to a beat before the pen starts. */
@@ -81,6 +83,14 @@ const onScreen = (f: ScreenBounds) => f.x + f.width > 40 && f.y + 20 > 0 && f.x 
 export function BoardLayer() {
   const [view, setView] = useState<BoardView | null>(null);
   const [frame, setFrame] = useState<ScreenBounds | null>(null);
+  const viewportSize = useViewport();
+  useEffect(() => {
+    setFrame(current => {
+      if (!current) return current;
+      const fitted = fitFrame(current, viewportSize);
+      return fitted.x === current.x && fitted.y === current.y && fitted.width === current.width && fitted.height === current.height ? current : fitted;
+    });
+  }, [viewportSize]);
   // `camera`: the user's own pan or zoom, which holds until Fit. `shown`: Kite's planned camera (planCamera), which
   // glides to each beat before its first stroke.
   const [camera, setCamera] = useState<Camera | null>(null);
@@ -219,7 +229,7 @@ export function BoardLayer() {
   if (!view || !frame) return null;
   const control = (action: BoardAction) => window.kite.boardControl(action);
   const drag = (kind: 'move' | 'resize') => (e: React.PointerEvent) => {
-    if (e.button !== 0 || (kind === 'move' && (e.target as HTMLElement).closest('button'))) return;
+    if (e.button !== 0 || (kind === 'move' && (e.target as HTMLElement).closest('button, input, select, label, .board-tools'))) return;
     e.preventDefault(); const start = { x: e.clientX, y: e.clientY }, from = frame, target = e.currentTarget as HTMLElement;
     target.setPointerCapture(e.pointerId);
     const move = (m: PointerEvent) => setFrame(kind === 'move' ? { ...from, x: from.x + m.clientX - start.x, y: from.y + m.clientY - start.y }
@@ -265,8 +275,8 @@ export function BoardLayer() {
         {camera && <button onClick={() => setCamera(null)}>Fit</button>}
         <button onClick={() => { void share('copy'); }}>Copy</button>
         <button onClick={() => { void share('save'); }}>Save</button>
-        <button className="board-close" aria-label="Close whiteboard" onClick={() => control('close')}>×</button>
       </div>
+      <button className="board-close" aria-label="Close whiteboard" onClick={() => control('close')}>×</button>
     </header>
     <div className="board-canvas" onPointerDown={e => { if (!editor.start(e)) pan(e); }} onWheel={zoom}>
       <svg ref={svg} className="board-svg" data-theme={appearance?.theme ?? 'paper'} data-paper={themePaper(appearance?.theme ?? 'paper')} data-revision={view.revision} viewBox={`${cam.x} ${cam.y} ${viewport.width / cam.scale} ${viewport.height / cam.scale}`} width={viewport.width} height={viewport.height}

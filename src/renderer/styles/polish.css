@@ -1,0 +1,49 @@
+/* Shared finishing rules. Keep geometry steady; feedback comes from color and a short fade. */
+.speech-bubble.reading { container-type: inline-size; transition: opacity var(--motion-fast) var(--motion-ease), visibility var(--motion-fast); }
+.speech-bubble.reading.minimized { container-type: normal; }
+.minimized .bubble-header { flex-wrap: nowrap; }
+.bubble-header, .bubble-footer { flex-wrap: wrap; }
+.conversation-title { min-width: 0; }
+.conversation-model { max-width: 100%; }
+.bubble-body:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.speech-bubble .bubble-header button, .speech-bubble .bubble-footer button { min-width: var(--control-min-size); }
+.conversation-composer textarea { font-size: max(1rem, 1em); }
+.conversation-question > span, .conversation-speaker,
+.composer-actions small, .conversation-model small, .reply-target small, .reply-target-permission { font-size: var(--fs-caption); }
+.conversation-item { background: var(--surface); }
+.conversation-item strong { font-size: var(--fs-lead); }
+.conversation-item p, .conversation-fallback, .conversation-attachment, .conversation-failed, .composer-error { font-size: var(--fs-body); }
+.conversation-work-actions, .composer-actions { flex-wrap: wrap; }
+.conversation-work-actions button { overflow-wrap: anywhere; }
+.guide-card { transition: opacity var(--motion-standard) var(--motion-ease); }
+.task-meter span { transition: width var(--motion-standard) var(--motion-ease); }
+.bubble-earlier > summary .icon { transition: transform var(--motion-fast) var(--motion-ease); }
+@container (max-width: 360px) {
+  .bubble-header .conversation-title { flex-basis: 100%; }
+  .reading .bubble-body { padding: 12px 14px; }
+  .reading .bubble-footer, .conversation-composer { padding-left: 12px; padding-right: 12px; }
+}
+/* At high zoom or on a short display, the panel itself can scroll too. Tab scrolls a focused control into view. */
+@media (max-height: 520px) {
+  .speech-bubble.reading:not(.minimized) { overflow: auto; }
+  .reading:not(.minimized) .bubble-body { min-height: 100px; flex: none; overflow: visible; }
+  .reading .conversation-composer { max-height: none; overflow: visible; }
+}
+.board-tools { min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.board-tools button { flex: none; white-space: nowrap; }
+.board .board-close { flex: none; min-width: var(--control-min-size); margin: 0; padding: 1px 9px; border-color: transparent; background: transparent; font-size: 19px; line-height: 1; }
+.kite-shape-comparison { padding: 12px 16px; }
+.kite-shape-comparison summary { cursor: pointer; font-weight: 600; }
+.kite-shape-comparison p { margin: 10px 0 0; font-size: var(--fs-body); }
+.kite-shape-options { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.kite-shape-options figure { flex: 1 1 120px; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-m); text-align: center; }
+.kite-shape-options svg { display: block; margin: 0 auto; }
+.shape-sail { fill: var(--kite-body); stroke: var(--kite-halo); stroke-width: 2; stroke-linejoin: round; paint-order: stroke; vector-effect: non-scaling-stroke; }
+.shape-tail { fill: var(--kite-shade); }
+@media (forced-colors: active) {
+  button:disabled { opacity: 1; }
+  :where(button, input, select, textarea, summary, a, .bubble-body):focus-visible { outline-color: Highlight; }
+  .conversation-item, .kite-shape-options figure { border-color: CanvasText; }
+  .shape-sail { fill: CanvasText; stroke: Highlight; }
+  .shape-tail { fill: CanvasText; }
+}

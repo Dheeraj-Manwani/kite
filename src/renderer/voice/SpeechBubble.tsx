@@ -79,6 +79,7 @@ export function SpeechBubble() {
   const resized = useRef({ width: '', height: '' });
   const element = useRef<HTMLElement>(null), state = useRef(empty);
   const suspendedBubble = useRef<Bubble | undefined>(undefined);
+  const narrating = useRef(false);
   const expires = useRef(Infinity), remaining = useRef(Infinity), latest = useRef(0);
   const update = (value: Bubble) => {
     state.current = value; setBubble(value);
@@ -95,6 +96,7 @@ export function SpeechBubble() {
     }
   };
   const close = () => { dismissed.current = true; stopSpeech.current(); update({ ...state.current, visible: false }); window.kite.releaseOverlay(); };
+  const returnToItem = () => { dismissed.current = true; update({ ...state.current, visible: false }); window.kite.releaseOverlay(); };
   const minimize = (value: boolean) => {
     const panel = element.current;
     if (panel) {
@@ -114,7 +116,7 @@ export function SpeechBubble() {
   };
   const resumeTarget = async (target: ReplyTarget) => {
     if (busy || sending) return;
-    try { const selected = await window.kite.selectReplyTarget(target); if (!selected.ok) { setComposerError(selected.error ?? 'Choose a current reply target.'); return; } const result = await window.kite.submitText('continue', undefined, target); if (result.ok) close(); else setComposerError(result.error ?? 'Couldn’t resume.'); }
+    try { const selected = await window.kite.selectReplyTarget(target); if (!selected.ok) { setComposerError(selected.error ?? 'Choose a current reply target.'); return; } const result = await window.kite.submitText('continue', undefined, target); if (result.ok) returnToItem(); else setComposerError(result.error ?? 'Couldn’t resume.'); }
     catch { setComposerError('Couldn’t resume. Your draft is still here.'); }
   };
   const send = async () => {
@@ -140,6 +142,7 @@ export function SpeechBubble() {
     const life = (ms: number) => { remaining.current = ms; expires.current = voiceRuntime.hover ? Infinity : performance.now() + ms; };
     const complete = () => {
       if (!llmDone || !playbackDone) return;
+      if (narrating.current) { voiceRuntime.quiet = false; idle(300); return; }
       update({ ...state.current, streaming: false });
       if (state.current.quiet) { voiceRuntime.quiet = false; idle(300); return; }
       // Finished answers are documents to keep reading, without a countdown or completion flutter.
@@ -158,7 +161,7 @@ export function SpeechBubble() {
     };
     voiceRuntime.tickAudio = dt => {
       recorder.sample(dt); runtime.speechLevel = player.sample(dt);
-      voiceRuntime.audioId = state.current.id; voiceRuntime.audioMs = speaking ? player.elapsed * 1000 : -1;
+      voiceRuntime.audioId = latest.current; voiceRuntime.audioMs = speaking ? player.elapsed * 1000 : -1;
       if (speaking && starts.length && !state.current.approval) {
         const elapsed = player.elapsed;
         while (wordIndex < starts.length && starts[wordIndex] <= elapsed) { wordIndex++; voiceRuntime.wordAt = performance.now(); }
@@ -181,15 +184,20 @@ export function SpeechBubble() {
       return false;
     };
     const receive = (event: VoiceEvent) => {
-      if (event.type === 'ptt:start' || event.type === 'text:start' || event.type === 'model:changed' || event.type === 'guide:announce') {
+      if (event.type === 'guide:announce') {
+        // Lesson narration owns audio, not the conversation being read. Keep its answer, target and draft.
+        reset(event.id); narrating.current = true; voiceRuntime.quiet = true;
+        update({ ...state.current, streaming: false, status: undefined, toolStatus: '' });
+        void player.warm().catch((): void => undefined); return;
+      }
+      if (event.type === 'ptt:start' || event.type === 'text:start' || event.type === 'model:changed') {
+        narrating.current = false;
         if (event.type === 'ptt:start' || event.type === 'text:start') setCreatingTask(false);
         if (event.type === 'ptt:start' && state.current.approval) suspendedBubble.current = state.current;
         previousBubble.current = state.current; archive();
         setMinimized(false); followScroll.current = true;
         voiceRuntime.toolPose = null;
         reset(event.id);
-        // Guide steps are spoken while the kite points; the step card shows the words.
-        if (event.type === 'guide:announce') { voiceRuntime.quiet = true; update({ ...empty, id: event.id, quiet: true }); void player.warm().catch((): void => undefined); return; }
         if (event.type === 'text:start') conversationMode.current = true;
         update({ ...empty, id: event.id, visible: true, turn: event.type === 'ptt:start' || event.type === 'text:start', status: event.type === 'ptt:start' ? 'listening' : 'thinking' });
         if (event.type === 'ptt:start') {
@@ -258,10 +266,11 @@ export function SpeechBubble() {
         case 'vision:attached': update({ ...state.current, attachment: event.attachment }); break;
         case 'model:fallback': react('phew'); update({ ...state.current, fallback: event.text ?? '' }); break;
         case 'llm:delta':
+          if (narrating.current) break;
           if (!speaking && useKiteStore.getState().mood !== 'talking') { if (!state.current.quiet && !['costume', 'phew', 'success', 'denied', 'tangled', 'approved'].includes(voiceRuntime.reaction?.kind)) react('aha'); useKiteStore.getState().setMood('talking'); }
           voiceRuntime.waitingSince = 0;
           update({ ...state.current, visible: !state.current.quiet && !dismissed.current, text: state.current.text + (event.text ?? ''), model: event.modelLabel ?? state.current.model, streaming: true }); break;
-        case 'llm:done': voiceRuntime.waitingSince = 0; llmDone = true; update({ ...state.current, streaming: false, status: undefined }); complete(); break;
+        case 'llm:done': voiceRuntime.waitingSince = 0; llmDone = true; if (!narrating.current) update({ ...state.current, streaming: false, status: undefined }); complete(); break;
         case 'ptt:tooShort': case 'voice:empty':
           // A short status pill rather than a card: say what happened, then what to do.
           recorder.cancel(); player.stop(); voiceRuntime.waitingSince = 0; react('puzzled'); idle(1200);
@@ -297,7 +306,7 @@ export function SpeechBubble() {
       else if (event.type === 'background:show') { attachTask(event.runId); setCreatingTask(false); open(); }
     });
     const offConversation = window.kite.onConversationOpen(snapshot => {
-      reset(0); conversationId.current = snapshot.id; anchor.current++; previousBubble.current = empty;
+      reset(0); narrating.current = false; conversationId.current = snapshot.id; anchor.current++; previousBubble.current = empty;
       if (snapshot.reason === 'deleted') { conversationTasks.current.clear(); linkedItems.clear(); }
       setTaskIds(conversationTasks.current.get(snapshot.id ?? 'new') ?? []); setCreatingTask(false);
       setComposerError('');
@@ -373,7 +382,7 @@ export function SpeechBubble() {
       </>}
       <button className="ghost" disabled={(!!bubble.approval && bubble.approval.state !== 'postponed') || !!bubble.alarm} onClick={close}>Close</button>
     </div>}
-    <div ref={body} className="bubble-body" onWheel={event => { if (event.deltaY < 0) followScroll.current = false; }} onPointerDown={() => { followScroll.current = false; }}
+    <div ref={body} className="bubble-body" tabIndex={reading && !minimized ? 0 : undefined} role={reading ? 'region' : undefined} aria-label={reading ? 'Conversation messages' : undefined} onWheel={event => { if (event.deltaY < 0) followScroll.current = false; }} onPointerDown={() => { followScroll.current = false; }}
       onScroll={event => { const node = event.currentTarget; followScroll.current = node.scrollHeight - node.scrollTop - node.clientHeight < 40; }}>{pill ? <StatusLine status={pill} /> : <>
     {!bubble.approval && pastMessages}
     {status && !pill && <StatusLine status={status} />}
@@ -403,8 +412,8 @@ export function SpeechBubble() {
     {bubble.fallback && <p className="conversation-fallback" role="status">Using {bubble.fallback} for this answer because the selected model couldn’t answer. Your conversation stays here.</p>}
     {bubble.settings && <button className="primary" onClick={() => window.kite.openSettings()}>Open settings</button>}
     {bubble.error && bubble.transcript && <button className="ghost" onClick={() => { changeDraft(bubble.transcript); window.kite.focusOverlay(); input.current?.focus(); }}>Edit and retry</button>}
-    {!bubble.approval && !creatingTask && <ConversationItems items={linkedItems.items} targets={targets} busy={busy || sending} open={close} ask={target => { void chooseTarget(target); }} resume={target => { void resumeTarget(target); }} reopen={id => {
-      void window.kite.reopenBoard(id).then(result => { if (result.ok) close(); else setComposerError(result.error ?? 'Couldn’t reopen the board.'); }).catch(() => setComposerError('Couldn’t reopen the board.'));
+    {!bubble.approval && !creatingTask && <ConversationItems items={linkedItems.items} targets={targets} busy={busy || sending} open={returnToItem} ask={target => { void chooseTarget(target); }} resume={target => { void resumeTarget(target); }} reopen={id => {
+      void window.kite.reopenBoard(id).then(result => { if (result.ok) returnToItem(); else setComposerError(result.error ?? 'Couldn’t reopen the board.'); }).catch(() => setComposerError('Couldn’t reopen the board.'));
     }} />}
     {!bubble.approval && (!!taskIds.length || creatingTask) && <ConversationTasks ids={taskIds} creating={creatingTask} closeForm={() => setCreatingTask(false)} attach={attachTask} ask={id => { void chooseTarget({ kind: 'background', id }); }} />}
     {conversationMode.current && !creatingTask && !taskIds.length && !turns.length && !bubble.transcript && !bubble.text && !bubble.status && !bubble.error && <p className="conversation-empty">Ask a question by typing here or holding your voice shortcut.</p>}

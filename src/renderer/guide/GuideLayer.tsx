@@ -7,6 +7,8 @@ import { react } from '../voice/runtime';
 import { guideRuntime } from './runtime';
 import { ringPaths } from './ring';
 import { useKiteScale } from '../hooks/useSettings';
+import { useViewport } from '../hooks/useViewport';
+import { fitFrame, visibleDisplay } from '../../shared/viewport';
 import { BackIcon, BusyDots, LookAgainIcon, PauseIcon, ResumeIcon, SkipIcon, StopIcon } from '../icons';
 const estimate = { width: 280, height: 150 };
 function message(view: GuideView) {
@@ -39,7 +41,8 @@ export function GuideLayer() {
   const local = (r: ScreenBounds) => ({ ...r, x: r.x - origin.x, y: r.y - origin.y });
   // The overlay origin only changes with display layout, which re-emits the view.
   const scale = useKiteScale();
-  const layout = useMemo(() => view?.rect && view.display ? layoutGuide(local(view.rect), local(view.display), size, scale, (view.nearby ?? []).map(local)) : null, [view, size, origin.x, origin.y, scale]);
+  const viewport = useViewport();
+  const layout = useMemo(() => view?.rect && view.display ? layoutGuide(local(view.rect), visibleDisplay(local(view.display), viewport), size, scale, (view.nearby ?? []).map(local)) : null, [view, size, origin.x, origin.y, scale, viewport]);
   const pointing = view?.status === 'pointing' && !!layout;
   const paths = useMemo(() => pointing && layout && view ? ringPaths(layout.ring, view.id * 31 + view.index) : [], [pointing, layout, view]);
   useEffect(() => {
@@ -47,9 +50,10 @@ export function GuideLayer() {
     if (pointing && layout) { guideRuntime.anchor = layout.anchor; guideRuntime.aim = layout.aim; guideRuntime.dim = layout.dim; }
     else if (view?.status !== 'locating') { guideRuntime.anchor = null; guideRuntime.aim = null; guideRuntime.dim = false; }
   }, [pointing, layout, view?.status]);
-  const position = layout?.card ?? (geometry
+  const desiredPosition = layout?.card ?? (geometry
     ? { x: geometry.display.x - origin.x + geometry.display.width - size.width - 24, y: geometry.display.y - origin.y + geometry.display.height - size.height - 72 }
     : { x: 24, y: 24 });
+  const position = fitFrame({ ...desiredPosition, ...size }, viewport);
   useLayoutEffect(() => {
     const element = card.current;
     if (!view || !element) { window.kite.setGuideBounds(null); return; }
@@ -66,7 +70,7 @@ export function GuideLayer() {
       {paths.map((d, i) => <path key={i} d={d} pathLength={1} className={`pass-${i}`} />)}
     </svg>}
     {/* The goal is the title, so the user keeps their bearings between steps (UX-30). */}
-    <section ref={card} className={`guide-card ${view.status}`} aria-label={`Show me how: ${view.goal}`} style={{ transform: `translate(${position.x}px, ${position.y}px)` }}>
+    <section ref={card} className={`guide-card ${view.status}`} aria-label={`Show me how: ${view.goal}`} style={{ transform: `translate(${position.x}px, ${position.y}px)`, maxWidth: viewport.width - 16, maxHeight: viewport.height - 16, overflow: 'auto' }}>
       <header><SailMark /><strong className="guide-goal">{view.goal}</strong><span className="guide-app">· {view.app}</span>
         <span className="guide-progress">{view.status === 'done' ? `${view.total} of ${view.total}` : `Step ${view.index + 1} of ${view.total}`}</span></header>
       <div className="guide-dots" aria-hidden="true">{Array.from({ length: view.total }, (_, i) =>

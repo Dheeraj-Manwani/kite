@@ -40,6 +40,8 @@ export function reactionShape(kind: Reaction, t: number) {
 export function reactionMotion(now: number, reduced: boolean) {
   const reaction = voiceRuntime.reaction;
   const result = still();
+  // Expire suppressed reactions too; quiet modes must not keep stale activity alive forever.
+  if (reaction && now - reaction.at > 1200) voiceRuntime.reaction = null;
   if (reduced) return result;
   if (now < voiceRuntime.alarmUntil) {
     // The reminder tug (design.md §K5.4): short pulls toward the bubble, like a kite pulling on its string, easing off at the end.
@@ -65,18 +67,21 @@ export function reactionMotion(now: number, reduced: boolean) {
 let lastReport = 0;
 let reportedElement: HTMLElement | null = null;
 /** An answer belongs to its opening display, even when the pointer crosses to another display. */
-let placed: { element: HTMLElement; key: string; x: number; y: number; left: number; top: number; right: number; bottom: number; originX: number; originY: number } | null = null;
+let placed: { element: HTMLElement; key: string; x: number; y: number; left: number; top: number; right: number; bottom: number; originX: number; originY: number; viewportWidth: number; viewportHeight: number; display: CursorGeometry['display'] } | null = null;
 /** Called from the existing kite rAF; no second loop or per-frame React state. */
 /** A notice uses the same placement rules when no answer is showing. */
 export function positionBubble(x: number, y: number, geometry: CursorGeometry, now: number) {
   const bubble = voiceRuntime.bubble ?? voiceRuntime.notice;
   if (!bubble) { reportedElement = null; placed = null; return; }
   const key = bubble.dataset.anchor ?? '';
-  if (!placed || placed.element !== bubble || placed.key !== key || placed.originX !== geometry.origin.x || placed.originY !== geometry.origin.y) {
-    const left = Math.max(0, geometry.display.x - geometry.origin.x);
-    const top = Math.max(0, geometry.display.y - geometry.origin.y);
-    const right = Math.min(innerWidth, left + geometry.display.width);
-    const bottom = Math.min(innerHeight, top + geometry.display.height);
+  const previous = placed && placed.element === bubble && placed.key === key && placed.originX === geometry.origin.x && placed.originY === geometry.origin.y ? placed : null;
+  if (!previous || previous.viewportWidth !== innerWidth || previous.viewportHeight !== innerHeight) {
+    // Zoom/viewport changes can shrink the available space. Keep the original display and position when possible.
+    const display = previous?.display ?? geometry.display;
+    const left = clamp(display.x - geometry.origin.x, 0, Math.max(0, innerWidth - 104));
+    const top = clamp(display.y - geometry.origin.y, 0, Math.max(0, innerHeight - 84));
+    const right = Math.min(innerWidth, left + display.width);
+    const bottom = Math.min(innerHeight, top + display.height);
     bubble.style.maxWidth = Math.max(80, right - left - 24) + 'px';
     bubble.style.maxHeight = Math.max(60, Math.min(560, bottom - top - 24)) + 'px';
     bubble.style.setProperty('--panel-min-width', Math.min(340, Math.max(80, right - left - 24)) + 'px');
@@ -84,11 +89,11 @@ export function positionBubble(x: number, y: number, geometry: CursorGeometry, n
     // The gap clears the kite's wings at every size setting: 24 px at Standard (design.md K-14).
     const gap = 11 + 13 * config.scale;
     const fitsRight = x + gap + width <= right - 12;
-    const bubbleX = clamp(fitsRight ? x + gap : x - gap - width, left + 12, Math.max(left + 12, right - width - 12));
-    const bubbleY = clamp(y + height < bottom - 12 ? y - 12 : y - height + 12, top + 12, Math.max(top + 12, bottom - height - 12));
+    const bubbleX = clamp(previous?.x ?? (fitsRight ? x + gap : x - gap - width), left + 12, Math.max(left + 12, right - width - 12));
+    const bubbleY = clamp(previous?.y ?? (y + height < bottom - 12 ? y - 12 : y - height + 12), top + 12, Math.max(top + 12, bottom - height - 12));
     bubble.dataset.side = fitsRight ? 'right' : 'left';
     bubble.style.translate = `${bubbleX}px ${bubbleY}px`;
-    placed = { element: bubble, key, x: bubbleX, y: bubbleY, left, top, right, bottom, originX: geometry.origin.x, originY: geometry.origin.y };
+    placed = { element: bubble, key, x: bubbleX, y: bubbleY, left, top, right, bottom, originX: geometry.origin.x, originY: geometry.origin.y, viewportWidth: innerWidth, viewportHeight: innerHeight, display };
     // The tail sits level with the kite, kept clear of the rounded corners (UX-13).
     const tail = String(Math.round(clamp(y - bubbleY, 16, Math.max(16, height - 16))));
     if (bubble.dataset.tail !== tail) { bubble.dataset.tail = tail; bubble.style.setProperty('--tail-y', tail + 'px'); }
