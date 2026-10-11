@@ -20,6 +20,11 @@ import { Conversation } from '../ai/conversation';
 import { transcribeAudio } from '../ai/transcribe';
 import { ask, providerOptionsFor } from '../ai/ask';
 import { VoiceController } from './controller';
+import { ReplyRouter } from './replyTargets';
+import { parseReplyTarget, type ReplyChoice, type ReplyTarget } from '../../shared/replyTarget';
+import { finishedRun, statusLabels } from '../../shared/background';
+import { taskReply } from '../../shared/taskReply';
+import { routingHints } from '../ai/routing';
 import { startPttHook } from '../input/hook';
 import { getOverlayWindow } from '../window/overlay';
 import { trusted } from '../ipc/trust';
@@ -130,9 +135,11 @@ export function startVoiceService() {
     userData: app.getPath('userData'), keep: preferences.get().keepScreenshots, row, turn, signal, history,
   });
   const conversation = new Conversation(randomUUID, settingsConfig.contextMessages, Infinity);
+  let guideReplyId: number, boardReplyId: number, taskReplyId: number;
+  let activateReply: (target: ReplyTarget) => void = (): void => undefined;
   const guide = new GuideService({
     directory: path.join(app.getPath('userData'), 'guide'), log: logEvent, overlayHit,
-    emit: view => { const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send('guide:state', view); },
+    emit: view => { if (view && view.id !== guideReplyId) { guideReplyId = view.id; activateReply({ kind: 'guide', id: view.id }); } const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send('guide:state', view); },
     announce: text => controller.announce(text), enabled: () => preferences.get().guideMode,
     getKey: provider => secrets.getKey(provider),
     visionModel: () => {
@@ -165,7 +172,7 @@ export function startVoiceService() {
     log: logEvent, enabled: () => preferences.get().whiteboard, speed: () => preferences.get().speed,
     // Spoken lines repeat as captions only when asked, or when they would not be heard (no voice, or a screen reader).
     captions: () => { const s = preferences.get(); return s.boardCaptions || !s.ttsEnabled || !s.voiceId || app.isAccessibilitySupportEnabled(); },
-    emit: view => { boardVideo?.changed(view?.id, view?.revision); const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send('board:state', view); },
+    emit: view => { if (view && view.id !== boardReplyId) { boardReplyId = view.id; activateReply({ kind: 'board', id: view.id }); } boardVideo?.changed(view?.id, view?.revision); const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send('board:state', view); },
     speak: (text, hooks): boolean => controller.announce(text, hooks), silence: () => { controller.announce(null); },
     // One thing moves the kite at a time: a lesson replaces a guide.
     opened: () => guide.stop(),
@@ -173,7 +180,7 @@ export function startVoiceService() {
   const boardVideo = new BoardVideoExports(() => board.snapshot(), (text, settings, signal) => synthesizeBoardNarration(text, settings, () => secrets.getKey('cartesia'), signal));
   const agent = new TaskService({
     directory: path.join(app.getPath('userData'), 'agent'), log: logEvent, overlayHit, enabled: () => preferences.get().computerUse,
-    emit: view => { const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send('task:state', view); },
+    emit: view => { if (view && view.id !== taskReplyId) { taskReplyId = view.id; activateReply({ kind: 'task', id: view.id }); } const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send('task:state', view); },
     say: text => { controller.announce(text); },
     // Tasks are the one thing that moves the kite while they run.
     starting: () => { guide.stop(); board.close(); },
@@ -203,12 +210,63 @@ export function startVoiceService() {
   });
   /** The model that runs tasks (agent.ts `jobsModel`), which may differ from the one answering this turn. */
   const taskModel = () => { const { settings, models } = preferences.snapshot(); return jobsModel(settings, models, id => secrets.hasKey(id)); };
-  /** Local commands and context for whatever is running: a task first, then the whiteboard, then the guide. */
+  let closingReplies = false;
+  const replyRouter = new ReplyRouter({
+    choices: () => {
+      const choices: ReplyChoice[] = [{ target: { kind: 'conversation' }, label: 'This conversation', detail: 'Ask Kite a question' }];
+      if (closingReplies) return choices;
+      const g = guide.snapshot(), b = board.view(), t = agent.snapshot();
+      if (g) choices.push({ target: { kind: 'guide', id: g.id }, label: `Guide: ${g.goal}`, detail: `Step ${g.index + 1} of ${g.total} · ${g.instruction}`, resumable: g.status === 'paused', active: g.status !== 'done' });
+      if (b) choices.push({ target: { kind: 'board', id: b.id, revision: b.revision }, label: `Whiteboard: ${b.title}`, detail: `Part ${b.beat + 1} of ${b.total} · ${b.status}`, resumable: b.status === 'paused', active: b.status !== 'done', savedId: b.savedId });
+      if (t) choices.push({ target: { kind: 'task', id: t.id }, label: `Task: ${t.goal}`, detail: t.message, resumable: t.status === 'paused' });
+      for (const run of background?.snapshot().runs ?? []) if (!finishedRun(run.status) || (replyRouter.selected?.kind === 'background' && replyRouter.selected.id === run.id))
+        choices.push({ target: { kind: 'background', id: run.id }, label: `Task: ${run.title}`, detail: `${statusLabels[run.status]} · Status and file sizes only`, active: !finishedRun(run.status) });
+      return choices;
+    },
+    valid: target => {
+      if (closingReplies) return false;
+      if (target.kind === 'conversation') return true;
+      if (target.kind === 'guide') return guide.snapshot()?.id === target.id;
+      if (target.kind === 'task') return agent.snapshot()?.id === target.id;
+      if (target.kind === 'background') return !!background?.detail(target.id);
+      const current = board.snapshot();
+      return current?.id === target.id && (!target.selection?.length || ((!target.revision || target.revision === current.revision) && target.selection.every(id => current.inputs.some(e => e.id === id))));
+    },
+    command: (target, text) => {
+      if (target.kind === 'guide') return guide.command(text);
+      if (target.kind === 'board') return board.command(text);
+      if (target.kind === 'task') return agent.command(text);
+      if (target.kind === 'background') return taskReply(background.detail(target.id).run, text);
+    },
+    context: target => [target.kind === 'guide' ? `${guide.context()}\nAnswer the question in text. The guide is paused at the same step. Do not start or replace it; the user can Resume when ready.`
+      : target.kind === 'board' ? `${board.context()}\nFor this reply, explain in text using the existing board and marked elements. Keep this board, its selection and lesson position. Do not draw, add a beat, or replace it. The user can Resume when ready.` : target.kind === 'task' ? `${agent.context()}\nExplain this task in text. Do not replace it or perform another action. Changes can be requested in This conversation.` : [preferences.get().guideMode && routingHints.guide, preferences.get().whiteboard && routingHints.board, preferences.get().computerUse && routingHints.task].filter(Boolean).join('\n'), memory.context()].filter(Boolean).join('\n'),
+    pause: target => { if (target.kind === 'guide') guide.pause(); else if (target.kind === 'board') board.pause(); else if (target.kind === 'task') agent.pause(); },
+  });
+  const publishTargets = () => getOverlayWindow()?.webContents.send('conversation:targetsChanged', replyRouter.snapshot());
+  activateReply = target => { if (replyRouter.select(target)) publishTargets(); };
+  ipcMain.handle('conversation:targets', event => !closingReplies && trusted(event, 'overlay') ? replyRouter.snapshot() : null);
+  ipcMain.handle('conversation:target', (event, value: unknown): OperationResult => {
+    const target = parseReplyTarget(value);
+    if (!trusted(event, 'overlay') || !target || !replyRouter.select(target)) return { ok: false, error: 'That item changed or closed. Choose a current reply target.' };
+    publishTargets(); return { ok: true };
+  });
+  /** One target is captured for the entire turn, including voice and fallback requests. */
   const sessions = {
-    command: (text: string) => agent.command(text) ?? board.command(text) ?? guide.command(text),
-    context: () => [agent.context(), board.context(), guide.context(), memory.context()].filter(Boolean).join('\n') || undefined,
-    marks: (ids: string[]) => board.marks(ids),
-    image: (signal: AbortSignal) => board.image(signal),
+    markTarget: (): ReplyTarget => { const current = board.snapshot(); return current ? { kind: 'board', id: current.id } : { kind: 'conversation' }; },
+    bindMarks: (capture: ReplyTarget, ids: string[]): ReplyTarget => {
+      const current = board.snapshot();
+      if (capture.kind !== 'board' || current?.id !== capture.id) return capture;
+      const target: ReplyTarget = { kind: 'board', id: capture.id, revision: current.revision, selection: ids };
+      if (replyRouter.select(target)) { board.pause(); publishTargets(); }
+      return target;
+    },
+    resolve: (target?: ReplyTarget) => replyRouter.resolve(target),
+    label: (target: ReplyTarget) => replyRouter.label(target),
+    command: (text: string, target?: ReplyTarget) => replyRouter.command(text, target),
+    prepare: (target?: ReplyTarget) => replyRouter.prepare(target),
+    context: (target?: ReplyTarget) => replyRouter.context(target),
+    marks: (ids: string[], target?: ReplyTarget) => target?.kind === 'board' ? board.marks([...new Set([...(target.selection ?? []), ...ids])]) : undefined,
+    image: (signal: AbortSignal, target?: ReplyTarget) => target?.kind === 'board' ? board.image(signal) : Promise.resolve(undefined),
   };
   const controller = new VoiceController({
     vision: {
@@ -283,13 +341,17 @@ export function startVoiceService() {
   // Pausing Kite keeps the guide's goal and progress; "continue" picks it up again.
   appRuntime.changed = tray.update; appRuntime.cancel = () => { controller.cancel(); guide.pause(); board.pause(); agent.pause(); };
   const stopUpdates = startUpdates();
-  registerHistoryIPC(history, async () => { controller.cancel(); await waitForTools(); board.close(); conversation.reset(); publishConversation({ id: null, messages: [], reason: 'deleted' }); });
-  const conversationIPC = registerConversationIPC({ controller, conversation, history, settle: async () => { await waitForTools(); board.close(); } });
+  registerHistoryIPC(history, async () => { controller.cancel(); await waitForTools(); board.close(); conversation.reset(); replyRouter.select({ kind: 'conversation' }); publishTargets(); publishConversation({ id: null, messages: [], reason: 'deleted' }); });
+  const conversationIPC = registerConversationIPC({ controller, conversation, history, validateReply: (text, target) => replyRouter.issue(text, replyRouter.resolve(target)), resetTarget: () => { replyRouter.select({ kind: 'conversation' }); publishTargets(); }, settle: async () => { await waitForTools(); board.close(); guide.pause(); agent.pause(); } });
   ipcMain.handle('boards:list', (event, query = '') => trusted(event, 'settings') && typeof query === 'string' && query.length <= 300 ? history.listBoards(query) : []);
   ipcMain.handle('boards:reopen', (event, id: unknown): OperationResult => {
-    if (!trusted(event, 'settings') || typeof id !== 'string' || id.length > 100) return { ok: false };
+    if (closingReplies || !trusted(event, 'either') || typeof id !== 'string' || id.length > 100) return { ok: false };
+    if (!controller.canSubmitText()) return { ok: false, error: 'Finish the current reply or permission request before opening a saved board.' };
     const saved = history.readBoard(id); if (!saved) return { ok: false, error: 'That whiteboard is no longer in History.' };
-    const result = board.reopen(saved); return { ok: result.ok, error: result.ok ? undefined : result.message };
+    guide.pause(); agent.pause();
+    const result = board.reopen(saved);
+    const current = board.snapshot(); if (result.ok && current) { replyRouter.select({ kind: 'board', id: current.id }); publishTargets(); }
+    return { ok: result.ok, error: result.ok ? undefined : result.message };
   });
   ipcMain.on('boards:thumbnail', (event, id: unknown, png: unknown) => {
     if (!trusted(event, 'overlay') || typeof id !== 'string' || id.length > 100 || !(png instanceof Uint8Array) || png.length > 2_000_000) return;
@@ -365,7 +427,10 @@ export function startVoiceService() {
     const snapshot = board.snapshot();
     if (!trusted(event, 'overlay') || !ownedBoards() || !snapshot || snapshot.id !== id || !Array.isArray(ids) || ids.length > 8 || !ids.every(editableId)
       || ids.some(id => !snapshot.inputs.some(e => e.id === id)) || typeof question !== 'string' || !question.trim() || question.length > 500) return { ok: false, error: 'The selected board element is no longer available.' };
-    board.pause(); void controller.submitText(question, ids); return { ok: true };
+    if (!controller.canSubmitText()) return { ok: false, error: 'Finish the current reply or permission request first. Your question is still here.' };
+    const target: ReplyTarget = { kind: 'board', id: snapshot.id, selection: ids, revision: snapshot.revision };
+    replyRouter.select(target); publishTargets();
+    board.pause(); void controller.submitText(question, ids, undefined, target); return { ok: true };
   });
   ipcMain.on('board:image', (event, request: unknown, id: unknown, revision: unknown, png: unknown) => {
     const image = pngSchema.safeParse(png); if (trusted(event,'overlay') && ownedBoards() && z.string().uuid().safeParse(request).success && Number.isSafeInteger(id)
@@ -437,9 +502,14 @@ export function startVoiceService() {
     if (snapshot.settings.launchOnStartup !== old.launchOnStartup) setLaunchOnStartup(snapshot.settings.launchOnStartup);
     if (JSON.stringify(snapshot.settings.hotkey) !== JSON.stringify(old.hotkey)) restartHook();
     if (old.ttsEnabled && !snapshot.settings.ttsEnabled) controller.mute();
-    if (old.model.provider !== snapshot.settings.model.provider || old.model.id !== snapshot.settings.model.id) {
-      controller.preview(`Running on ${describeModel(snapshot.settings.model, snapshot.models).label} now!`, true);
-    }
+  });
+  ipcMain.handle('conversation:model', (event, value: unknown): OperationResult => {
+    const parsed = z.object({ provider: z.enum(providerIds), id: z.string().min(1).max(200) }).strict().safeParse(value);
+    if (closingReplies || !trusted(event, 'overlay') || !parsed.success) return { ok: false, error: 'Choose an available chat model.' };
+    const model = preferences.snapshot().models.find(m => m.provider === parsed.data.provider && m.id === parsed.data.id);
+    if (!model || !secrets.hasKey(model.provider)) return { ok: false, error: 'Add this provider’s key in Settings first.' };
+    try { preferences.update({ model: { provider: model.provider, id: model.id } }); return { ok: true }; }
+    catch { return { ok: false, error: 'Couldn’t change the model. Your draft is still here.' }; }
   });
   ipcMain.handle('settings:get', event => trusted(event, 'either') ? preferences.snapshot() : null);
   ipcMain.handle('settings:update', (event, patch: Partial<AppSettings>): OperationResult => {
@@ -541,5 +611,5 @@ export function startVoiceService() {
   overlay?.webContents.on('did-finish-load', () => { guide.refresh(); board.refresh(); agent.refresh(); });
   overlay?.webContents.on('render-process-gone', reset);
   overlay?.on('closed', reset);
-  return async () => { stopUpdates(); offResume(); screen.removeListener('display-metrics-changed', reset); screen.removeListener('display-removed', reset); screen.removeListener('display-added', reset); stopHook(); guide.dispose(); boardVideo.cancel(); board.close(); boardImages.close(); agent.dispose(); reminders.stop(); unsubscribe(); await controller.shutdown(); await waitForTools(); tts.close(); tray.destroy(); history.close(); };
+  return async () => { closingReplies = true; stopUpdates(); offResume(); screen.removeListener('display-metrics-changed', reset); screen.removeListener('display-removed', reset); screen.removeListener('display-added', reset); stopHook(); guide.dispose(); boardVideo.cancel(); board.close(); boardImages.close(); agent.dispose(); reminders.stop(); unsubscribe(); await controller.shutdown(); await waitForTools(); tts.close(); tray.destroy(); history.close(); };
 }

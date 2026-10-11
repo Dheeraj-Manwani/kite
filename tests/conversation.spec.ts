@@ -25,7 +25,7 @@ it('only the overlay can submit valid text; an active request or approval is pre
   controller.canSubmitText.mockReturnValue(false); expect(call('conversation:submit', 'overlay', 'Follow up')).toMatchObject({ ok: false });
   expect(controller.submitText).not.toHaveBeenCalled(); expect(controller.cancel).not.toHaveBeenCalled();
   controller.canSubmitText.mockReturnValue(true); expect(call('conversation:submit', 'overlay', '  Follow up  ')).toMatchObject({ ok: true });
-  expect(controller.submitText).toHaveBeenCalledWith('Follow up');
+  expect(controller.submitText).toHaveBeenCalledWith('Follow up', [], undefined, undefined);
 });
 it('permission replies carry the reviewed card identity and stale replies never reach the controller', () => {
   const { controller } = setup(); const current = 'current-card';
@@ -35,7 +35,16 @@ it('permission replies carry the reviewed card identity and stale replies never 
   expect(submit?.({ surface: 'overlay' }, 'yes')).toMatchObject({ ok: false });
   expect(controller.submitText).not.toHaveBeenCalled();
   expect(submit?.({ surface: 'overlay' }, 'Where?', current)).toMatchObject({ ok: true });
-  expect(controller.canSubmitText).toHaveBeenLastCalledWith(current); expect(controller.submitText).toHaveBeenCalledWith('Where?');
+  expect(controller.canSubmitText).toHaveBeenLastCalledWith(current); expect(controller.submitText).toHaveBeenCalledWith('Where?', [], undefined, undefined);
+});
+it('reply targets cross the trusted submit boundary intact; malformed or foreign targets never reach the controller', () => {
+  const { controller } = setup(); const submit = fixture.handlers.get('conversation:submit');
+  const target = { kind: 'board', id: 2, revision: '4', selection: ['sail'] };
+  expect(submit?.({ surface: 'overlay' }, 'Why this?', undefined, target)).toMatchObject({ ok: true });
+  expect(controller.submitText).toHaveBeenCalledWith('Why this?', [], undefined, target); controller.submitText.mockClear();
+  expect(submit?.({ surface: 'overlay' }, 'Why?', undefined, { ...target, selection: ['../secret'] })).toMatchObject({ ok: false });
+  expect(submit?.({ surface: 'settings' }, 'Why?', undefined, target)).toMatchObject({ ok: false });
+  expect(controller.submitText).not.toHaveBeenCalled();
 });
 it('History continuation keeps identity and text, without replaying old actions or attaching old screenshot pixels', async () => {
   const { conversation, controller } = setup();

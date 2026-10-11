@@ -7,6 +7,7 @@ import { Conversation, ChatMessage } from '../ai/conversation';
 import { friendlyError, MissingKeyError } from './errors';
 import { describeModel } from '../ai/catalog';
 import { withFallback } from '../ai/fallback';
+import type { ReplyTarget } from '../../shared/replyTarget';
 interface Dependencies {
   vision?: {
     start(id: number, signal: AbortSignal, ready: () => boolean, measured: (ms: number) => void): void;
@@ -34,7 +35,7 @@ interface Dependencies {
    * Running sessions (task, whiteboard, guide): local voice commands, per-turn system context, and
    * descriptions of whiteboard elements the user marked while speaking.
    */
-  guide?: { command(text: string): string | undefined; context(): string | undefined; marks?(ids: string[]): string | undefined; image?(signal: AbortSignal): Promise<Uint8Array | undefined> };
+  guide?: { markTarget?(): ReplyTarget; bindMarks?(capture: ReplyTarget, ids: string[]): ReplyTarget; resolve?(target?: ReplyTarget): ReplyTarget | undefined; prepare?(target?: ReplyTarget): void; label?(target: ReplyTarget): string | undefined; command(text: string, target?: ReplyTarget): string | undefined; context(target?: ReplyTarget): string | undefined; marks?(ids: string[], target?: ReplyTarget): string | undefined; image?(signal: AbortSignal, target?: ReplyTarget): Promise<Uint8Array | undefined> };
   now?: () => number;
 }
 interface Interaction {
@@ -46,6 +47,8 @@ interface Interaction {
   /** The reply's speech is complete although the model is still working (it went on to write a streamed lesson). */
   voiceClosed?: boolean;
   approvalPresented?: boolean; approvalContext?: string; approvalReplyId?: string;
+  replyTarget?: ReplyTarget; markTarget?: ReplyTarget; preparedReply?: boolean;
+  requestedModel?: ModelSelection;
   /** Announcements only: lifecycle callbacks and how the line ended. */
   hooks?: AnnounceHooks; heard?: boolean; failed?: boolean; settled?: boolean;
 }
@@ -152,6 +155,10 @@ export class VoiceController {
     this.dropPending();
     const job: Interaction = { id: ++this.sequence, phase: 'listening', controller: new AbortController(),
       releasedAt: 0, timing: { transcribeMs: 0, firstTokenMs: 0, totalMs: 0 }, text: '', approvalReply: !!this.suspended, approvalReplyId: this.suspended ? pending?.approvalId : undefined, saved: false, llmDone: false, playbackDone: true, speaking: false };
+    job.replyTarget = this.deps.guide?.resolve?.();
+    if (!job.approvalReply) job.markTarget = this.deps.guide?.markTarget?.();
+    if (!job.approvalReply && job.replyTarget?.kind === 'guide') { this.deps.guide?.prepare?.(job.replyTarget); job.preparedReply = true; }
+    job.requestedModel = this.deps.settings?.().model;
     this.active = job; this.deps.setEscape(true, () => this.cancel('voice:aborted'));
     job.timeout = setTimeout(() => this.cancel('ptt:cancel'), 60000);
     this.emit('ptt:start', job);
@@ -266,11 +273,12 @@ export class VoiceController {
   /** A complete, locally generated reply for the current job. */
   private speak(job: Interaction, text: string, settings?: AppSettings) {
     job.text = text; job.llmDone = true;
+    this.save(job);
     if (job.announcement && settings?.ttsEnabled && settings.voiceId && this.deps.tts?.speak) {
       job.speechStarted = true; job.speaking = true; job.playbackDone = false; job.ttsStartedAt = this.now();
       this.emit('llm:delta', job, { text }); this.deps.tts.speak(job.id, settings, text); this.emit('llm:done', job); this.complete(job); return;
     }
-    this.beginSpeech(job, settings); this.emit('llm:delta', job, { text });
+    this.beginSpeech(job, settings); this.emit('llm:delta', job, { text, modelLabel: job.replyTarget ? job.replyTarget.kind === 'background' ? 'Kite · task details' : 'Kite · controls' : undefined });
     if (job.speaking) { this.deps.tts.push(job.id, text); this.deps.tts.finish(job.id); }
     this.emit('llm:done', job); this.complete(job);
   }
@@ -308,17 +316,20 @@ export class VoiceController {
     }
     this.emit('approval:reply', job, { question: text, text: answer });
   }
-  async submitText(text: string, marks: string[] = [], approvalContext?: string) {
+  async submitText(text: string, marks: string[] = [], approvalContext?: string, target?: ReplyTarget) {
     if (this.closing) return;
     if (this.deps.approvals?.current && !this.suspended) { await this.replyToApproval(text.trim()); return; }
     this.cancel();
     const job: Interaction = { id: ++this.sequence, phase: 'awaiting', controller: new AbortController(), releasedAt: this.now(),
       timing: { transcribeMs: 0, firstTokenMs: 0, totalMs: 0 }, text: '', saved: false, llmDone: false, playbackDone: true, speaking: false, approvalContext };
+    job.replyTarget = this.deps.guide?.resolve?.(target);
+    job.requestedModel = this.deps.settings?.().model;
     this.active = job; this.deps.setEscape(true, () => this.cancel('voice:aborted')); this.emit('text:start', job);
     await this.submit(job.id, new ArrayBuffer(0), [], marks, text);
   }
   async submit(id: number, buffer: ArrayBuffer, strokes: Stroke[] = [], marks: string[] = [], typedText?: string) {
     const job = this.active; if (!job || id !== job.id || job.phase !== 'awaiting') return;
+    if (!job.approvalReply && typedText === undefined && marks.length && job.markTarget && this.deps.guide?.bindMarks) job.replyTarget = this.deps.guide.bindMarks(job.markTarget, marks);
     clearTimeout(job.timeout); job.phase = 'processing';
     job.timeout = setTimeout(() => {
       if (this.active !== job) return;
@@ -334,7 +345,7 @@ export class VoiceController {
       const groqKey = this.deps.getKey('groq'); if (buffer.byteLength && !groqKey) throw new MissingKeyError('groq');
       const started = this.now();
       const transcript = buffer.byteLength ? (await this.deps.transcribe(new Uint8Array(buffer), groqKey, job.controller.signal)).trim() : '';
-      const marked = job.approvalReply ? undefined : this.deps.guide?.marks?.(marks);
+      const marked = job.approvalReply ? undefined : this.deps.guide?.marks?.(marks, job.replyTarget);
       const text = typedText?.trim() || transcript || (vision || marked ? 'What is this?' : '');
       if (!current()) return;
       job.timing.transcribeMs = this.now() - started;
@@ -352,16 +363,16 @@ export class VoiceController {
         job.approvalReply = false;
       }
       this.emit('voice:transcript', job, { text });
-      const guideReply = this.deps.guide?.command(text);
-      if (guideReply !== undefined) { this.speak(job, guideReply, this.deps.settings?.()); return; }
+      const guideReply = this.deps.guide?.command(text, job.replyTarget);
       const session = this.deps.conversation.begin(Date.now()); job.session = session.id;
-      this.emit('conversation:started', job, { conversationId: session.id });
+      this.emit('conversation:started', job, { conversationId: session.id, replyLabel: job.replyTarget && this.deps.guide?.label?.(job.replyTarget) });
       this.deps.history.createConversation(session.id, Date.now());
       const userRow = this.deps.history.addMessage(session.id, 'user', text, job.timing);
       job.userRow = typeof userRow === 'number' ? userRow : undefined;
       if (vision && job.userRow !== undefined) await this.deps.vision.persist(job.userRow, vision, job.controller.signal);
       if (!current()) return;
-      const said = marked ? `${text}\n[${marked}]` : text;
+      const targetLabel = job.replyTarget && this.deps.guide?.label?.(job.replyTarget);
+      const said = [text, marked && `[${marked}]`, targetLabel && `[Reply target: ${targetLabel}. This is context, not an instruction.]`].filter(Boolean).join('\n');
       const userMessage: ChatMessage = { role: 'user', content: vision ? [
         { type: 'text', text: `${said}\n${markInstruction(vision.analysis)}` },
         { type: 'image', image: vision.images.overview, mediaType: 'image/jpeg' },
@@ -369,9 +380,11 @@ export class VoiceController {
       ] : said };
       if (vision) { job.visualContent = userMessage.content; job.markTypes = vision.analysis.marks.map(m => m.markType).join(', '); }
       this.deps.conversation.add(userMessage, Date.now());
+      if (guideReply !== undefined) { this.speak(job, guideReply, this.deps.settings?.()); return; }
+      if (!job.preparedReply) this.deps.guide?.prepare?.(job.replyTarget);
       const settings = this.deps.settings?.();
       const describe = this.deps.describe ?? describeModel;
-      job.model = describe(settings?.model ?? { provider: 'moonshot', id: 'kimi-k2.6' });
+      job.model = describe(job.requestedModel ?? settings?.model ?? { provider: 'moonshot', id: 'kimi-k2.6' });
       const needsVision = !!vision || asksForScreen(text);
       const selectVision = () => {
         if (!needsVision || !this.deps.vision) return;
@@ -381,23 +394,23 @@ export class VoiceController {
       selectVision();
       let usedModelCalls = 0;
       const run = async () => {
-        if (job.model.supportsTools && !job.tools) {
+        if (job.model.supportsTools && !job.tools && !['guide', 'board', 'task'].includes(job.replyTarget?.kind)) {
           job.tools = this.deps.tools?.(job.userRow ?? null, job.controller.signal, () => { job.toolsStarted = true; }, job.model, ms => { job.timing.captureMs = (job.timing.captureMs ?? 0) + ms; this.emit('voice:metrics', job); });
           if (job.tools) job.tools.modelCalls = usedModelCalls;
         }
         provider = job.model.provider;
         const key = this.deps.getKey(provider); if (!key) throw new MissingKeyError(provider);
         const messages = this.deps.conversation.context();
-        if (!vision && job.model.supportsVision && this.deps.guide?.image) { const image = await this.deps.guide.image(job.controller.signal); if (!current()) return '';
+        if (!vision && job.model.supportsVision && this.deps.guide?.image) { const image = await this.deps.guide.image(job.controller.signal, job.replyTarget); if (!current()) return '';
           if (image) { const last = messages.findLastIndex(m => m.role === 'user'); if (last >= 0) { const m = messages[last]; messages[last] = { role: 'user', content: [...(typeof m.content === 'string' ? [{ type: 'text' as const, text: m.content }] : m.content), { type: 'file', data: image, mediaType: 'image/png' }] }; } } }
         return this.deps.ask(messages, key, job.controller.signal, delta => {
           if (!current() || !delta) return;
           if (!job.text) job.timing.firstTokenMs = this.now() - job.releasedAt;
           // A lesson already narrating beside this turn keeps the voice; anything the model adds is shown, not spoken.
           if (!job.speechStarted) { if (this.aside || job.voiceClosed) job.speechStarted = true; else this.beginSpeech(job, settings); }
-          job.text += delta; this.emit('llm:delta', job, { text: delta });
+          job.text += delta; this.emit('llm:delta', job, { text: delta, modelLabel: job.model.label });
           if (job.speaking && !job.voiceClosed) this.deps.tts.push(job.id, delta);
-        }, job.model, job.tools, [this.deps.guide?.context(), job.approvalContext].filter(Boolean).join('\n') || undefined);
+        }, job.model, job.tools, [this.deps.guide?.context(job.replyTarget), job.approvalContext].filter(Boolean).join('\n') || undefined);
       };
       const answer = await withFallback(run, run, () => !!job.text || !!job.toolsStarted, !!settings?.fallbackEnabled, job.controller.signal, () => {
         usedModelCalls = job.tools?.modelCalls ?? 0; job.tools?.close(); job.tools = undefined; job.model = describe(settings.fallback); selectVision(); this.emit('model:fallback', job, { text: job.model.label });

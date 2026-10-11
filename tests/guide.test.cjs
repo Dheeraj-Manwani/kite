@@ -384,10 +384,11 @@ test('UI Automation requests carry the excluded pid and optional window handle',
   uia.stop();
 });
 
-test('system prompt carries guide context only for tool-capable models', () => {
+test('system prompt keeps guide context for explanations, even without action tools', () => {
   const tools = { provider: 'openai', id: 'x', label: 'X', supportsVision: true, supportsTools: true, tier: 'fast' };
   assert.match(buildSystemPrompt(tools, 'A show_me_how guide is running.'), /A show_me_how guide is running\.$/);
-  assert.doesNotMatch(buildSystemPrompt({ ...tools, supportsTools: false }, 'A show_me_how guide is running.'), /show_me_how/);
+  assert.match(buildSystemPrompt({ ...tools, supportsTools: false }, 'A show_me_how guide is running.'), /A show_me_how guide is running/);
+  assert.match(buildSystemPrompt(tools, 'Step 2: Insert.', false), /no action tools[\s\S]*Step 2: Insert/);
   assert.equal(buildSystemPrompt(tools), buildSystemPrompt(tools, undefined));
 });
 
@@ -434,7 +435,7 @@ test('guide voice commands are answered locally; other speech goes to the model 
   const guide = { command: text => text === 'wait' ? (handled.push(text), 'Okay, I’ll wait.') : undefined, context: () => 'A show_me_how guide is running.' };
   const v = voice({ guide, transcribe: async () => 'wait', ask: async () => assert.fail('must not call the model') });
   const id = v.controller.start(); v.controller.stop(); await v.controller.submit(id, new ArrayBuffer(8));
-  assert.deepEqual(handled, ['wait']); assert.equal(v.messages.length, 0);
+  assert.deepEqual(handled, ['wait']); assert.equal(v.messages.length, 2, 'local replies stay in the conversation');
   assert.equal(v.events.find(e => e.type === 'llm:delta').text, 'Okay, I’ll wait.');
   assert.ok(v.tts.some(t => t[0] === 'push' && t[2] === 'Okay, I’ll wait.'));
   const other = voice({ guide, transcribe: async () => 'what does footer do' });

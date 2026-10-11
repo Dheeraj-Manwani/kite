@@ -30,6 +30,7 @@ export type VoiceEventType = 'ptt:start' | 'ptt:stop' | 'ptt:cancel' | 'ptt:tooS
   | 'tts:start' | 'tts:chunk' | 'tts:timestamps' | 'tts:done' | 'tts:stop' | 'tts:error' | 'guide:announce';
 export interface VoiceEvent { type: VoiceEventType; id: number; text?: string; title?: string; setup?: boolean; timing?: Timing; settings?: boolean;
   conversationId?: string;
+  modelLabel?: string; replyLabel?: string;
   attachment?: import('./vision').ScreenAttachment;
   approval?: ApprovalCard; decision?: ToolDecision; toolName?: string; success?: boolean; reminderId?: number;
   question?: string;
@@ -127,7 +128,11 @@ export interface KiteAPI {
   previewVoice(): Promise<OperationResult>;
   reportPlayback(id: number, event: 'started' | 'ended' | 'failed'): void;
   stopSpeech(id: number): void;
-  submitText(text: string, approvalId?: string): Promise<OperationResult>;
+  submitText(text: string, approvalId?: string, target?: import('./replyTarget').ReplyTarget): Promise<OperationResult>;
+  replyTargets(): Promise<import('./replyTarget').ReplyTargets | null>;
+  selectReplyTarget(target: import('./replyTarget').ReplyTarget): Promise<OperationResult>;
+  onReplyTargetsChanged(callback: (snapshot: import('./replyTarget').ReplyTargets) => void): () => void;
+  selectChatModel(model: ModelSelection): Promise<OperationResult>;
   newConversation(): Promise<OperationResult>;
   continueConversation(id: string): Promise<OperationResult>;
   onConversationOpen(callback: (snapshot: import('./release').OpenConversation) => void): () => void;

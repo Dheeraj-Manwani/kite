@@ -112,6 +112,7 @@ export class TaskService {
     return { ok: true, message: `The task is running in ${task.app}. Kite shows its progress on a card, asks the user itself when a step needs confirming, and says when it is done. Reply with one short sentence such as "On it!" Do not describe the steps or claim the result yet.` };
   }
   command(text: string) { return this.active ? this.session?.command(text) : undefined; }
+  snapshot() { return this.active ? this.session?.view() : undefined; }
   control(action: TaskAction) { if (this.active) this.session?.control(action); }
   choose(index: number, remember = false) { if (this.active) this.session?.choose(index, remember); }
   context(): string | undefined {

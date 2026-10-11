@@ -5,7 +5,7 @@ import { RunComposer, RunRequest } from './TaskForms';
 import { RunArtifacts } from './RunArtifacts';
 import { requestControlFocus } from '../voice/controlFocus';
 
-export function ConversationTasks({ ids, creating, closeForm, attach }: { ids: string[]; creating: boolean; closeForm(): void; attach(id: string): void }) {
+export function ConversationTasks({ ids, creating, closeForm, attach, ask }: { ids: string[]; creating: boolean; closeForm(): void; attach(id: string): void; ask?(id: string): void }) {
   const [snapshot, setSnapshot] = useState<BackgroundSnapshot | null>(null), [mail, setMail] = useState<MailConnectionState | null>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const epoch = useRef(0), pending = useRef(false);
@@ -53,6 +53,7 @@ export function ConversationTasks({ ids, creating, closeForm, attach }: { ids: s
           {!ended && <><button disabled={busy} onClick={() => { void perform(() => window.kite.controlBackgroundRun({ runId: id, expectedRevision: run.revision, action: run.status === 'paused' ? 'resume' : 'pause' })); }}>{run.status === 'paused' ? 'Resume' : 'Pause'}</button>
             <button className="danger" disabled={busy} title="End this task. Files already saved stay available." onClick={() => { void perform(() => window.kite.controlBackgroundRun({ runId: id, expectedRevision: run.revision, action: 'cancel' })); }}>Stop</button></>}
           <button onClick={() => window.kite.openView('agents', id)}>Open task</button>
+          {ask && <button onClick={() => ask(id)}>Ask about status or file size</button>}
         </div>
         {!ended && <small>You can close this panel. Accepted work continues while Kite is running.</small>}
       </section>;

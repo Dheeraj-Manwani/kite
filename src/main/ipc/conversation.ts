@@ -6,15 +6,20 @@ import type { Conversation } from '../ai/conversation';
 import type { openDatabase } from '../storage/database';
 import { getOverlayWindow, focusOverlayControls } from '../window/overlay';
 import { trusted } from './trust';
+import { parseReplyTarget, type ReplyTarget } from '../../shared/replyTarget';
 
 export function publishConversation(snapshot: OpenConversation) { getOverlayWindow()?.webContents.send('conversation:open', snapshot); }
 
-export function registerConversationIPC(deps: { controller: VoiceController; conversation: Conversation; history: ReturnType<typeof openDatabase>; settle(): Promise<void> }) {
+export function registerConversationIPC(deps: { controller: VoiceController; conversation: Conversation; history: ReturnType<typeof openDatabase>; validateReply?(text: string, target?: ReplyTarget): string | undefined; resetTarget?(): void; settle(): Promise<void> }) {
   let switching = false;
-  ipcMain.handle('conversation:submit', (event, text: unknown, approvalId?: unknown): OperationResult => {
+  ipcMain.handle('conversation:submit', (event, text: unknown, approvalId?: unknown, value?: unknown): OperationResult => {
     if (!trusted(event, 'overlay') || typeof text !== 'string' || !text.trim() || text.length > 8000) return { ok: false, error: 'Write a question of up to 8,000 characters.' };
     if (switching || !deps.controller.canSubmitText(approvalId)) return { ok: false, error: 'Wait for Kite to finish, or review the current permission card before replying.' };
-    void deps.controller.submitText(text.trim()); return { ok: true };
+    const target = value === undefined ? undefined : parseReplyTarget(value);
+    if (value !== undefined && !target) return { ok: false, error: 'Choose a valid reply target.' };
+    const issue = approvalId === undefined ? deps.validateReply?.(text.trim(), target) : undefined;
+    if (issue) return { ok: false, error: issue };
+    void deps.controller.submitText(text.trim(), [], undefined, target); return { ok: true };
   });
   const open = async (id: string | null): Promise<OperationResult> => {
     if (switching) return { ok: false, error: 'A conversation is already opening.' };
@@ -28,6 +33,7 @@ export function registerConversationIPC(deps: { controller: VoiceController; con
         ? { role: 'user' as const, content: message.content + (message.attachments ? '\n[An earlier screenshot was shared. Its pixels are not attached to this follow-up.]' : '') }
         : { role: 'assistant' as const, content: message.content }), Date.now());
       const session = deps.conversation.begin(Date.now());
+      deps.resetTarget?.();
       publishConversation({ id: session.id, messages, reason: id === null ? 'new' : 'resume' });
       focusOverlayControls(); return { ok: true };
     } finally { switching = false; }

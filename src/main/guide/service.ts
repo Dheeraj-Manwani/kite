@@ -43,6 +43,7 @@ export class GuideService {
   };
   private key = () => this.session?.key();
   get active() { return !!this.session; }
+  snapshot() { return this.session?.view(); }
   start(plan: GuidePlan): ToolResult {
     if (!this.deps.enabled()) return { ok: false, message: 'Guide mode is turned off in Settings.' };
     this.session?.stop(); this.guidedProcess = undefined;

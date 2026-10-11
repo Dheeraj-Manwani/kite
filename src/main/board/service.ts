@@ -223,6 +223,7 @@ export class BoardService {
     this.planEpoch++; this.planning?.abort(); this.streams.clear(); this.session.seal();
     this.persist(this.session); return true;
   }
+  view() { return this.active ? this.annotate(this.session.view()) : undefined; }
   snapshot() { if (!this.active) return; const view = this.annotate(this.session.view()); return { id: view.id, revision: view.revision, title: view.title,
     inputs: this.session.visibleInputs(), elements: view.elements, lesson: this.session.script(), structure: this.structure, streaming: this.session.streaming }; }
   async image(signal: AbortSignal) { if (!this.deps.editable?.() || !this.deps.image) return; const snapshot = this.snapshot(); if (!snapshot) return;

@@ -21,7 +21,7 @@ const taskDrafts=new Map();
 const subscribe=(channel,callback)=>{const fn=(_e,value,extra)=>callback(value,extra);ipcRenderer.on(channel,fn);return()=>ipcRenderer.removeListener(channel,fn);};
 contextBridge.exposeInMainWorld('kite',{
 backgroundSnapshot:async()=>({runs:[],agents:[],schedules:[],paused:false}),mailState:async()=>null,onBackgroundChanged:cb=>subscribe('background:changed',cb),taskDraft:async key=>taskDrafts.get(key)||null,saveTaskDraft:async(key,value)=>{if(value===null)taskDrafts.delete(key);else taskDrafts.set(key,value);},openWebLink:url=>ipcRenderer.invoke('test:openWebLink',url),
-listBoards:async()=>[{id:'saved-tcp',messageId:42,title:'TCP diagram',createdAt:Date.now(),thumbnail:null}],reopenBoard:async()=>({ok:true}),boardThumbnail:(id,png)=>ipcRenderer.send('test:thumbnail',id,png),
+listBoards:async()=>[{id:'saved-tcp',messageId:42,title:'TCP diagram',createdAt:Date.now(),thumbnail:null}],reopenBoard:id=>ipcRenderer.invoke('test:reopenBoard',id),boardThumbnail:(id,png)=>ipcRenderer.send('test:thumbnail',id,png),
 boardStarted:(id,key)=>ipcRenderer.send('test:boardStarted',id,key),
 boardCue:(id,key,expected,actual)=>ipcRenderer.send('test:boardCue',id,key,expected,actual),
 listenerCounts:()=>Object.fromEntries(ipcRenderer.eventNames().map(n=>[n,ipcRenderer.listenerCount(n)])),listHistory:async()=>[{id:'history-test',started_at:Date.now(),preview:'A marked chart',models:'Test model',count:1}],historyScreenshot:async id=>id===42?'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z/C/HgAGgwJ/lK3Q6wAAAABJRU5ErkJggg==':null,historyDetail:async()=>({messages:[{id:42,role:'user',content:'What is this?',model:'Test model',total_ms:120,attachments:1,annotation_json:JSON.stringify({marks:[{markType:'enclosure'}]})}],tools:[{id:1,message_id:42,tool:'create_note',decision:'approved',duration_ms:30,summary:'Save note?',result_json:'Saved'}]}),deleteHistory:async()=>({ok:true}),exportHistory:async()=>({ok:true}),reportFrame:()=>{},logEvent:()=>{},setHotkeyRecording:()=>{},focusOverlay:()=>{},getAbout:async()=>({version:'1.0.0',updateStatus:'Up to date',updateReady:false}),aboutAction:a=>ipcRenderer.send('test:about',a),openKeyPage:()=>{},releaseOverlay:()=>{},onAppEvent:cb=>subscribe('app:event',cb),onViewChange:cb=>subscribe('view:change',cb),openView:view=>ipcRenderer.send('test:openView',view),
@@ -30,7 +30,8 @@ undoMemory:token=>ipcRenderer.invoke('test:memoryUndo',token),onMemoryChanged:cb
 updateSettings:patch=>ipcRenderer.invoke('test:update',patch),hasKey:async()=>true,setKey:async()=>({ok:true}),deleteKey:async()=>({ok:true}),testKey:async()=>({status:'ok'}),refreshModels:async()=>({ok:true}),refreshVoices:async()=>({ok:true}),previewVoice:async()=>({ok:true}),
 onScreenEvent:cb=>subscribe('screen:event',cb),screenHidden:()=>{},markScreen:id=>ipcRenderer.send('test:markScreen',id),screenPrepared:(token,images)=>ipcRenderer.send('test:prepared',token,images),testCapture:async()=>({ok:false}),
 onVoiceEvent:cb=>subscribe('test:voice',cb),reportPlayback:(id,event)=>ipcRenderer.send('test:playback',id,event),stopSpeech:id=>ipcRenderer.send('test:stopSpeech',id),
-onConversationOpen:cb=>subscribe('conversation:open',cb),submitText:(text,approvalId)=>ipcRenderer.invoke('test:submitText',text,approvalId),newConversation:()=>ipcRenderer.invoke('test:newConversation'),continueConversation:id=>ipcRenderer.invoke('test:continueConversation',id),
+onConversationOpen:cb=>subscribe('conversation:open',cb),submitText:(text,approvalId,target)=>ipcRenderer.invoke('test:submitText',text,approvalId,target),newConversation:()=>ipcRenderer.invoke('test:newConversation'),continueConversation:id=>ipcRenderer.invoke('test:continueConversation',id),
+replyTargets:()=>ipcRenderer.invoke('test:targets'),selectReplyTarget:target=>ipcRenderer.invoke('test:selectTarget',target),onReplyTargetsChanged:cb=>subscribe('conversation:targetsChanged',cb),selectChatModel:model=>ipcRenderer.invoke('test:chatModel',model),
 approveTool:(id,approved,scope)=>ipcRenderer.invoke('test:approve',scope?{id,approved,scope}:{id,approved}),getToolCalls:async()=>[],onToolCallsChanged:cb=>subscribe('tools:changed',cb),setDryRun:async()=>({ok:true}),rescanApps:async()=>({ok:true}),dismissReminder:()=>{},
 manageApproval:(id,action)=>ipcRenderer.invoke('test:manageApproval',{id,action}),
 onCursorUpdate:cb=>subscribe('cursor:update',cb),onDevPanelToggle:cb=>subscribe('dev:togglePanel',cb),setDevPanelBounds:()=>{},setBubbleBounds:()=>{},onGuideEvent:cb=>subscribe('guide:state',cb),guideControl:action=>ipcRenderer.send('test:guide',action),setGuideBounds:bounds=>ipcRenderer.send('test:guideBounds',bounds),setOverlayInteractive:()=>{},openSettings:()=>{},reportAudioResult:()=>{},submitAudio:async()=>({ok:true}),printRecentMessages:async()=>({ok:true}),copyText:async()=>({ok:true}),
@@ -40,11 +41,19 @@ const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
   const windows=[]; const openedLinks=[]; const errors=[], reports=[], decisions=[], flights=[], abouts=[], memoryCalls=[], speechStops=[], screenMarks=[];let lastScript='';
   const typedSends=[], continued=[], permissionReplies=[], permissionControls=[];let reviewCard, typedId=600, conversationNumber=0, testConversation='live-test', rejectTyped=false;
+  let replyTargets={selected:{kind:'conversation'},choices:[{target:{kind:'conversation'},label:'This conversation',detail:'Ask Kite a question'}]};
+  const targetChoices=[];
+  const typedTargets=[],reopenedBoards=[];
+  ipcMain.handle('test:reopenBoard',(_event,id)=>{reopenedBoards.push(id);return {ok:true};});
+  ipcMain.handle('test:targets',()=>replyTargets);
+  ipcMain.handle('test:selectTarget',(event,target)=>{targetChoices.push(target);replyTargets={...replyTargets,selected:target};event.sender.send('conversation:targetsChanged',replyTargets);return {ok:true};});
+  ipcMain.handle('test:chatModel',(event,model)=>{snapshot.settings.model=model;event.sender.send('settings:changed',snapshot);return {ok:true};});
   ipcMain.handle('test:manageApproval',(event,request)=>{
     permissionControls.push(request);reviewCard={...reviewCard,approvalId:request.id+'-'+request.action,state:request.action==='later'?'postponed':'waiting',expiresAt:0};
     event.sender.send('test:voice',{id:2,type:'tool:approvalRequired',approval:reviewCard});return {ok:true};
   });
-  ipcMain.handle('test:submitText',(event,text,approvalId)=>{
+  ipcMain.handle('test:submitText',(event,text,approvalId,target)=>{
+    typedTargets.push(target);
     if(approvalId){permissionReplies.push({text,approvalId});event.sender.send('test:voice',{id:2,type:'approval:reply',question:text,text:'The destination is the reviewed Notepad window. Nothing ran.'});return {ok:true};}
     if(rejectTyped)return {ok:false,error:'Couldn’t send. Try again.'};
     typedSends.push(text);const id=++typedId;const send=type=>event.sender.send('test:voice',{id,...type});
@@ -322,7 +331,7 @@ app.whenReady().then(async()=>{
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.bubble-footer .model-chip').textContent"),'Claude Sonnet 5');
     // One short announcement per state; the streaming bubble itself is not a live region (UX-91).
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble').getAttribute('aria-live')"),null);
-    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble .sr-only').textContent"),'Answer ready');
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble .sr-only[role=status]').textContent"),'Answer ready');
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.bubble-footer [aria-label=\"Keep this open\"]')"),null,'answers stay open without a pin');
     send({type:'voice:aborted'});await delay(100);
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble').getAttribute('aria-hidden')"),'true');
@@ -364,7 +373,7 @@ app.whenReady().then(async()=>{
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-countdown')"),null);
     // The primary button names the action; the voice hint follows the user's shortcut.
     assert.deepEqual(await overlay.webContents.executeJavaScript("[...document.querySelectorAll('.approval-buttons button')].map(b=>b.textContent)"),['Paste into Notepad','Cancel']);
-    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble .sr-only').textContent"),'Kite asks: '+card.summary);
+    assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.speech-bubble .sr-only[role=status]').textContent"),'Kite asks: '+card.summary);
     assert.match(await overlay.webContents.executeJavaScript("document.querySelector('.approval-card').textContent"),/hold Ctrl \+ Win and say “yes”, “no”, or ask a question/);
     // The question is the title; the tool id and arguments wait behind Details; the countdown says what happens (UX-22).
     assert.equal(await overlay.webContents.executeJavaScript("document.querySelector('.approval-details summary').textContent"),'Action details');
@@ -912,6 +921,41 @@ app.whenReady().then(async()=>{
     voice(typedId,{type:'llm:delta',text:' More context.'});await delay(100);
     assert.ok(await js("document.querySelector('.bubble-body').scrollTop<5"));voice(typedId,{type:'llm:done'});await delay(50);
     fs.writeFileSync(path.join(temporary,'conversation.png'),(await overlay.webContents.capturePage()).toPNG());
+    // Phase 6: model changes keep the current answer and draft; targets clarify multiple live items.
+    await setDraft('Explain this without losing my place'); await delay(40);
+    const previousAnswer=await js("document.querySelector('.bubble-reply')?.textContent");
+    const nextModel=catalog.find(m=>m.provider==='google');
+    await js(`(()=>{const s=document.querySelector('[aria-label="Chat model"]');s.value=${JSON.stringify(JSON.stringify([nextModel.provider,nextModel.id]))};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);await delay(100);
+    assert.equal(snapshot.settings.model.id,nextModel.id);assert.equal(await js("document.querySelector('#conversation-reply').value"),'Explain this without losing my place');
+    assert.equal(await js("document.querySelector('.bubble-reply')?.textContent"),previousAnswer);
+    replyTargets={selected:null,choices:[replyTargets.choices[0],{target:{kind:'guide',id:71},label:'Guide: Insert picture',detail:'Step 2 of 3 · Click Insert.',resumable:true},{target:{kind:'board',id:72,revision:'4'},label:'Whiteboard: Lift',detail:'Part 3 of 5 · paused',resumable:true,savedId:'saved-tcp'}]};
+    overlay.webContents.send('conversation:targetsChanged',replyTargets);await delay(80);
+    const sendsBefore=typedSends.length;await js("document.querySelector('.conversation-composer').requestSubmit()");await delay(50);
+    assert.equal(typedSends.length,sendsBefore);assert.equal(await js("document.querySelector('#conversation-reply').value"),'Explain this without losing my place');
+    assert.match(await js("document.querySelector('.composer-error').textContent"),/Choose where/);
+    assert.equal(await js("document.querySelectorAll('.conversation-item').length"),2);
+    await js("document.querySelector('.conversation-item button:last-child').click()");await delay(80);
+    assert.deepEqual(targetChoices.at(-1),{kind:'guide',id:71});assert.equal(await js("document.querySelector('#reply-target').value"),'guide:71');
+    assert.equal(await js("document.activeElement.id"),'conversation-reply');
+    assert.ok(await js("document.querySelector('.bubble-body').clientHeight>=120"),'reading retains room beside the controls');
+    fs.writeFileSync(path.join(temporary,'conversation-context.png'),(await overlay.webContents.capturePage()).toPNG());
+    await js("[...document.querySelectorAll('.conversation-item:first-child button')].find(b=>b.textContent==='Resume').click()");await delay(100);
+    assert.deepEqual(typedTargets.at(-1),{kind:'guide',id:71});assert.equal(typedSends.at(-1),'continue');
+    overlay.webContents.send('app:event',{type:'conversation:show'});await delay(80);
+    assert.equal(await js("document.querySelector('#conversation-reply').value"),'Explain this without losing my place','Resume does not send or erase the draft');
+    replyTargets={selected:{kind:'board',id:72,selection:['sail'],revision:'4'},choices:replyTargets.choices};overlay.webContents.send('conversation:targetsChanged',replyTargets);await delay(50);
+    assert.match(await js("document.querySelector('.reply-target').textContent"),/1 selected board item/);
+    replyTargets={...replyTargets,choices:replyTargets.choices.map(item=>item.target.kind==='board'?{...item,target:{...item.target,revision:'5'}}:item)};
+    overlay.webContents.send('conversation:targetsChanged',replyTargets);await delay(50);
+    assert.equal(await js("document.querySelector('#reply-target').value"),'','changed selection can be refreshed by choosing the same named board');
+    voice(typedId,{type:'model:fallback',text:'Backup chat'});await delay(50);
+    assert.match(await js("document.querySelector('.conversation-fallback').textContent"),/Using Backup chat.*couldn’t answer/);
+    replyTargets={selected:{kind:'conversation'},choices:[replyTargets.choices[0]]};overlay.webContents.send('conversation:targetsChanged',replyTargets);await delay(50);
+    assert.equal(await js("document.querySelectorAll('.conversation-item').length"),2,'closed items keep their place in the conversation');
+    assert.match(await js("document.querySelector('.conversation-items').textContent"),/Closed.*Open saved board/s);
+    assert.equal(await js("[...document.querySelectorAll('.conversation-item button')].some(b=>b.textContent==='Resume')"),false,'closed guides cannot resume');
+    await js("[...document.querySelectorAll('.conversation-item button')].find(b=>b.textContent==='Open saved board').click()");await delay(60);
+    assert.equal(reopenedBoards.at(-1),'saved-tcp');overlay.webContents.send('app:event',{type:'conversation:show'});await delay(50);
     await js("document.querySelector('.new-conversation').click()");await delay(150);
     assert.equal(await js("document.querySelectorAll('.conversation-turn').length"),0);
     assert.equal(await js("document.querySelector('#conversation-reply').value"),'');

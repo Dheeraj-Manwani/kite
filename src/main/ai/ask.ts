@@ -16,7 +16,7 @@ export async function ask(messages: ChatMessage[], key: string, abortSignal: Abo
   const providerOptions = providerOptionsFor(model);
   if (model.supportsTools && session) return runAgentLoop({ model: getModel(model.provider, model.id, { getKey: () => key }), system: buildSystemPrompt(model, context), messages, signal: abortSignal, onDelta, session, providerOptions });
   const result = streamText({ onError: () => undefined,
-    model: getModel(model.provider, model.id, { getKey: () => key }), system: buildSystemPrompt(model, context), messages,
+    model: getModel(model.provider, model.id, { getKey: () => key }), system: buildSystemPrompt(model, context, false), messages,
     abortSignal, maxRetries: 0, maxOutputTokens: 1200,
     providerOptions,
   });

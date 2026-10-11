@@ -305,3 +305,45 @@ test('history reads in people’s words: days, marks, tools, and matches', () =>
   assert.equal(toolLine({ tool: 'get_datetime', decision: 'auto', error: null }), 'Checked the time · no approval needed');
   assert.deepEqual(snippetParts('…the \u0002kite\u0003 flew \u0002high\u0003'), [{ text: '…the ', match: false }, { text: 'kite', match: true }, { text: ' flew ', match: false }, { text: 'high', match: true }]);
 });
+
+test('a voice turn keeps its captured reply target and model when selection changes during transcription', async () => {
+  let transcribe, selected = {kind:'guide',id:1}, model = {provider:'moonshot',id:'first'};
+  const calls = [], paused = [];
+  const f = fixture({
+    transcribe: () => new Promise(resolve => { transcribe = resolve; }),
+    settings: () => ({model,ttsEnabled:false}),
+    describe: value => ({...value,label:value.id,supportsTools:true,supportsVision:false}),
+    tools: () => { if (!calls.length) assert.fail('explaining a guide must not expose replacement tools'); },
+    guide: {resolve: explicit => explicit || selected,command: () => undefined,prepare: target => paused.push(target),context: target => 'Guide '+target.id,label: target => 'Guide '+target.id},
+    ask: async(messages,_key,_signal,delta,usedModel,_tools,context) => {calls.push({messages,usedModel,context});delta('Use Insert to add content.');return 'Use Insert to add content.';}
+  });
+  const id = f.controller.start(); f.controller.stop(); const pending = f.controller.submit(id,new ArrayBuffer(8));
+  await new Promise(resolve => setImmediate(resolve)); selected = {kind:'board',id:2}; model = {provider:'groq',id:'second'}; transcribe('Why this tab?'); await pending;
+  assert.deepEqual(paused,[{kind:'guide',id:1}]); assert.equal(calls[0].context,'Guide 1'); assert.equal(calls[0].usedModel.id,'first');
+  assert.match(calls[0].messages.at(-1).content,/Reply target: Guide 1/); assert.equal(f.events.find(e => e.type === 'llm:delta').modelLabel,'first');
+  await f.controller.submitText('Next question',[],undefined,{kind:'conversation'});
+  assert.equal(calls[1].usedModel.id,'second'); await f.controller.shutdown();
+});
+
+test('board explanations retain selected elements, pause one board and do not run tools', async () => {
+  const board = {kind:'board',id:5,selection:['sail'],revision:'7'}, seen = [];
+  const f = fixture({
+    settings: () => ({model:{provider:'moonshot',id:'board-chat'},ttsEnabled:false}),
+    describe: value => ({...value,label:'Board chat',supportsTools:true,supportsVision:true}),
+    tools: () => assert.fail('an explanation must not edit or replace a board'),
+    guide: {resolve: target => target, command: () => undefined, prepare: target => seen.push(['pause',target]), context: target => 'Selected '+target.selection.join(','),
+      marks: (_ids,target) => 'Selected '+target.selection.join(','), image: async(_signal,target) => {seen.push(['image',target]);return undefined;}},
+    ask: async(messages,_key,_signal,delta,_model,_tools,context) => {assert.match(messages.at(-1).content,/Selected sail/);assert.equal(context,'Selected sail');delta('The sail catches wind.');return 'The sail catches wind.';}
+  });
+  await f.controller.submitText('Why this?',[],undefined,board);assert.deepEqual(seen,[['pause',board],['image',board]]);await f.controller.shutdown();
+});
+
+test('voice board marks bind to the board from the hold, not a later replacement or the generic conversation', async () => {
+  const first = {kind:'board',id:10}, bound = {kind:'board',id:10,selection:['sail'],revision:'4'}, captures=[];
+  const f=fixture({
+    guide:{resolve:()=>({kind:'conversation'}),markTarget:()=>first,bindMarks:(capture,ids)=>{captures.push({capture,ids});return bound;},command:(_text,target)=>{assert.deepEqual(target,bound);return 'The selected sail catches wind.';},context:()=>undefined,marks:(_ids,target)=>'Sail on board '+target.id},
+    ask:()=>assert.fail('marked reply was handled locally')
+  });
+  const id=f.controller.start();f.controller.stop();await f.controller.submit(id,new ArrayBuffer(8),[],['sail']);
+  assert.deepEqual(captures,[{capture:first,ids:['sail']}]);assert.match(f.messages.find(row=>row[1]==='assistant')[2],/selected sail/);await f.controller.shutdown();
+});

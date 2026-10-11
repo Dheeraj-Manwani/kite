@@ -14,15 +14,18 @@ export function registerBackgroundIPC(service: BackgroundRunService, preview?: D
   const denied = () => ({ ok: false, error: 'Invalid or untrusted request.' });
   // Form text stays in memory for this app session, never in plaintext profile storage.
   const drafts = new Map<string, string>();
+  let draftChars = 0;
+  const removeDraft = (key: string) => { draftChars -= drafts.get(key)?.length ?? 0; drafts.delete(key); };
   const draftKey = (key: unknown): key is string => typeof key === 'string' && /^[a-zA-Z0-9:_-]{1,100}$/.test(key);
   ipcMain.handle('background:draft', (e, key) => allowed(e, 'either') && draftKey(key) ? drafts.get(key) ?? null : null);
   ipcMain.handle('background:saveDraft', (e, key, value) => {
     if (!allowed(e, 'either') || !draftKey(key)) return;
-    if (value === null) { drafts.delete(key); return; }
-    if (typeof value !== 'string' || value.length > 150_000) return;
+    if (value === null) { removeDraft(key); return; }
+    // A permitted 100,000-character text field can grow sixfold when JSON escapes it.
+    if (typeof value !== 'string' || value.length > 650_000) return;
     try { const parsed = JSON.parse(value); if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return; } catch { return; }
-    drafts.delete(key); drafts.set(key, value);
-    while (drafts.size > 64) drafts.delete(drafts.keys().next().value);
+    removeDraft(key); drafts.set(key, value); draftChars += value.length;
+    while (drafts.size > 64 || draftChars > 4 * 1024 * 1024) removeDraft(drafts.keys().next().value);
   });
   ipcMain.handle('background:snapshot', e => allowed(e, 'either') ? service.snapshot() : null);
   ipcMain.handle('background:health', e => allowed(e, 'settings') ? backgroundHealth() : null);
