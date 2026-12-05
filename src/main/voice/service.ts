@@ -35,6 +35,7 @@ import type { AppSettings, OperationResult, SecretId } from '../../shared/types'
 import { configureProviders, getModel } from '../ai/providers';
 import { providerIds, providerTraits, describeModel } from '../ai/catalog';
 import { openPreferences } from '../settings/preferences';
+import { nativeHelper } from '../native/helper';
 import { listModels, listVoices, testKey } from '../ai/discovery';
 import { TTSService } from './tts';
 import { createKiteTray } from '../tray';
@@ -116,7 +117,13 @@ export function startVoiceService() {
   const redactMessages = (messages: import('../ai/conversation').ChatMessage[]) => messages.map(m => m.role === 'assistant' ? { ...m, content: memory.redact(m.content) }
     : { ...m, content: typeof m.content === 'string' ? memory.redact(m.content) : m.content.map(part => part.type === 'text' ? { ...part, text: memory.redact(part.text) } : part) });
   let ownsEscape = false;
-  const emit = (event: import('../../shared/types').VoiceEvent) => { const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send(event.type, event); const setup = getSettingsWindow(); if (setup?.webContents.getURL().endsWith('#onboarding')) setup.webContents.send(event.type, event); logEvent(event.type, event.timing); };
+  const emit = (event: import('../../shared/types').VoiceEvent) => {
+    // Push-to-talk cues play from kite-native, straight from the hook, instead of after the renderer's round trip.
+    if ((event.type === 'ptt:start' || event.type === 'ptt:stop') && preferences.get().earcons && process.platform === 'win32' && nativeHelper().available) {
+      event = { ...event, nativeEarcon: true };
+      void nativeHelper().request({ op: 'earcon', kind: event.type === 'ptt:start' ? 'listen' : 'release' }, 2000).catch((): void => undefined);
+    }
+    const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send(event.type, event); const setup = getSettingsWindow(); if (setup?.webContents.getURL().endsWith('#onboarding')) setup.webContents.send(event.type, event); logEvent(event.type, event.timing); };
   const tts = new TTSService(() => secrets.getKey('cartesia'), event => controller.ttsEvent(event));
   const apps = new AppIndex(); void apps.scan();
   const approvals = new ApprovalBroker(card => controller.presentApproval(card), (card, decision) => controller.approvalDecision(card, decision));

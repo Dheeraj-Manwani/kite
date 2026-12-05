@@ -203,7 +203,7 @@ export function SpeechBubble() {
         if (event.type === 'ptt:start') {
           useKiteStore.getState().setMood('listening');
           if (voiceRuntime.reaction?.kind !== 'flinch') react('perk');
-          earcon('listen');
+          if (!event.nativeEarcon) earcon('listen');
           void recorder.start(event.id);
         } else { useKiteStore.getState().setMood('thinking'); if (event.text !== 'Voice preview') react('costume'); }
         void player.warm().catch((): void => undefined); return;
@@ -228,7 +228,7 @@ export function SpeechBubble() {
             conversationId.current = event.conversationId;
             drafts.current.set(event.conversationId, draftRef.current);
           } break;
-        case 'ptt:stop': earcon('release'); recorder.stop(event.id); voiceRuntime.waitingSince = performance.now(); useKiteStore.getState().setMood('thinking'); react('nod'); update({ ...state.current, status: 'thinking' }); break;
+        case 'ptt:stop': if (!event.nativeEarcon) earcon('release'); recorder.stop(event.id); voiceRuntime.waitingSince = performance.now(); useKiteStore.getState().setMood('thinking'); react('nod'); update({ ...state.current, status: 'thinking' }); break;
         case 'voice:thinking': voiceRuntime.waitingSince ||= performance.now(); useKiteStore.getState().setMood('thinking'); break;
         case 'voice:transcript': conversationMode.current = true; update({ ...state.current, visible: true, turn: true, transcript: event.text ?? '', text: '', streaming: true }); break;
         case 'tts:start':

@@ -1,0 +1,11 @@
+[package]
+name = "spike-tauri-idle"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = "2.8.0"
+
+[dependencies]
+tauri = { version = "2.13.0", features = ["tray-icon"] }

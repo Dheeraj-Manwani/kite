@@ -90,3 +90,13 @@ typings/
 
 # Electron-Forge
 out/
+
+# UI screenshots (generated locally)
+screenshots/
+
+# Phase 0 spikes (build output)
+spikes/target/
+spikes/brain/dist/
+
+# kite-native build output
+native/target/

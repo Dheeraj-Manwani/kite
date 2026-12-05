@@ -4,7 +4,9 @@ import { clipboard, ClipboardItem } from 'electron';
 export const electronClipboard = {
   async read() {
     const items = await clipboard.read();
-    return Promise.all(items.map(async item => {
+    // An empty clipboard (or one holding only formats Electron can't represent, such as copied files) reads as an
+    // item with no types, and `new ClipboardItem({})` throws. Skip it: nothing saved means the paste clears afterwards.
+    return Promise.all(items.filter(item => item.types.length > 0).map(async item => {
       const entries = await Promise.all(item.types.map(async type => [type, await item.getType(type)] as const));
       return new ClipboardItem(Object.fromEntries(entries));
     }));

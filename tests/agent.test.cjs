@@ -1,5 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { MockLanguageModelV3 } = require('ai/test');
 const { parseKeys, chordLabel, classifyStep, classifyTaskCommand, describeAction, formatSnapshot, maxTaskSteps } = require('../src/shared/agent.ts');
 const { TaskSession, pickWindow, rateLimitWait } = require('../src/main/agent/session.ts');
@@ -311,4 +313,14 @@ test('the task sidecar has no mouse code, is ASCII, and the guide sidecar still 
   assert.match(actScript, /InputKeyboard = 1/); assert.doesNotMatch(actScript, /Type = [02]\b/, 'every input built is keyboard input');
   assert.match(actScript, /EFOREGROUND/); assert.match(actScript, /EBUSY/); assert.match(actScript, /EPASSWORD/);
   for (const forbidden of ['InvokePattern', 'TogglePattern', 'SendInput', 'SetFocus', 'SetValue']) assert.equal(uiaScript.includes(forbidden), false, 'guide script: ' + forbidden);
+});
+
+test('the native task, focus and window code (kite-native) has no pointer code and builds keyboard input only', () => {
+  const dir = path.join(__dirname, '../native/kite-native/src');
+  const sources = Object.fromEntries(['act.rs', 'focus.rs', 'win.rs', 'uia.rs', 'sidecar.rs'].map(f => [f, fs.readFileSync(path.join(dir, f), 'utf8')]));
+  for (const [file, source] of Object.entries(sources))
+    for (const forbidden of ['SetCursorPos', 'mouse_event', 'MOUSEEVENTF', 'MOUSEINPUT', 'INPUT_MOUSE', 'INPUT_HARDWARE', 'GetClickablePoint', 'WM_LBUTTON', 'SendMessage', 'PostMessage', 'ShellExecute', 'CreateProcess', 'Command::new'])
+      assert.equal(source.includes(forbidden), false, `${file}: ${forbidden}`);
+  assert.match(sources['win.rs'], /r#type: INPUT_KEYBOARD/); assert.equal(sources['win.rs'].match(/r#type:/g).length, 1, 'one INPUT builder, keyboard only');
+  assert.match(sources['act.rs'], /EFOREGROUND/); assert.match(sources['act.rs'], /EBUSY/); assert.match(sources['act.rs'], /EPASSWORD/);
 });

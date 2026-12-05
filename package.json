@@ -7,6 +7,7 @@
   "private": true,
   "scripts": {
     "start": "electron-forge start",
+    "dev": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
     "publish": "electron-forge publish",
@@ -17,6 +18,8 @@
     "test:capture:exclusion": "electron tests/capture-exclusion-native.cjs",
     "test:focus": "electron tests/focus-native.cjs",
     "test:native": "electron tests/native-smoke.cjs",
+    "native:build": "cargo build --release --manifest-path native/Cargo.toml",
+    "test:native-helper": "node tests/native-helper.cjs",
     "test:clipboard": "electron tests/clipboard-native.cjs",
     "test:notepad": "electron tests/notepad-focus.cjs",
     "test:renderer": "electron tests/renderer-smoke.cjs",

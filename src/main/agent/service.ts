@@ -2,7 +2,7 @@ import { screen } from 'electron';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { uIOhook, UiohookKey, type UiohookKeyboardEvent, type UiohookMouseEvent } from 'uiohook-napi';
+import { globalInput, InputKey as UiohookKey, type InputKeyEvent as UiohookKeyboardEvent, type InputMouseEvent as UiohookMouseEvent } from '../input/globalInput';
 import type { AgentWindow, TaskAction, TaskScope, TaskView } from '../../shared/agent';
 import type { CursorPoint, ModelEntry, ScreenBounds } from '../../shared/types';
 import type { ToolResult } from '../tools/types';
@@ -60,7 +60,7 @@ export class TaskService {
   constructor(private deps: TaskServiceDeps) {
     this.client = new ActClient({ directory: deps.directory, excludePid: process.pid, log: deps.log,
       toDip: (rect, awareness) => process.platform === 'win32' && awareness !== 'unaware' ? screen.screenToDipRect(null, rect) : rect });
-    uIOhook.on('mousedown', this.mouse); uIOhook.on('keydown', this.key);
+    globalInput.on('mousedown', this.mouse); globalInput.on('keydown', this.key);
   }
   get active() { return !!this.session && !this.session.ended; }
   private mouse = (event: UiohookMouseEvent) => {
@@ -126,6 +126,6 @@ export class TaskService {
   refresh() { if (this.session) this.deps.emit(this.session.ended ? null : this.session.view()); }
   dispose() {
     this.session?.dispose(); this.session = undefined; this.client.stop();
-    uIOhook.removeListener('mousedown', this.mouse); uIOhook.removeListener('keydown', this.key);
+    globalInput.removeListener('mousedown', this.mouse); globalInput.removeListener('keydown', this.key);
   }
 }

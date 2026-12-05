@@ -7,6 +7,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { ScreenBounds } from '../../shared/types';
 import type { UiElement } from './grounding';
 import { uiaScript } from './uiaScript';
+import { helperPath } from '../native/path';
 export class SidecarError extends Error { constructor(readonly code: string) { super(code); } }
 const aborted = () => new DOMException('Aborted', 'AbortError');
 interface Pending { resolve(value: unknown): void; reject(error: unknown): void; timer: ReturnType<typeof setTimeout>; cleanup(): void }
@@ -15,12 +16,14 @@ export class LineClient {
   private pending = new Map<number, Pending>();
   private sequence = 0;
   private closed = false;
-  constructor(private input: Writable, output: Readable, private timedOut: () => void = () => undefined) {
+  /** `onEvent` receives unsolicited lines that carry an `event` name and no id (kite-native's input hooks). */
+  constructor(private input: Writable, output: Readable, private timedOut: () => void = () => undefined, private onEvent?: (message: Record<string, unknown> & { event: string }) => void) {
     readline.createInterface({ input: output }).on('line', line => this.receive(line));
   }
   private receive(line: string) {
     let message: { id?: unknown; ok?: unknown; error?: unknown };
     try { message = JSON.parse(line); } catch { return; }
+    if (this.onEvent && typeof message?.id !== 'number' && typeof (message as { event?: unknown })?.event === 'string') { this.onEvent(message as Record<string, unknown> & { event: string }); return; }
     const entry = typeof message?.id === 'number' ? this.pending.get(message.id) : undefined;
     if (!entry) return;
     this.pending.delete(message.id as number); clearTimeout(entry.timer); entry.cleanup();
@@ -60,6 +63,11 @@ export interface UiaOptions {
   spawn?: typeof spawn; idleMs?: number; timeoutMs?: number; startMs?: number;
   /** Another script speaking the same protocol (the task agent's); defaults to the read-only guide script. */
   script?: string; name?: string;
+  /**
+   * kite-native.exe, which serves the same protocol as `kite-native --sidecar <name>` with no PowerShell; null forces
+   * the PowerShell script. Defaults to the packaged or dev build. If it fails to start, the script is used instead.
+   */
+  native?: string | null;
   log?(event: string, data?: Record<string, unknown>): void;
 }
 const bounds = ([x, y, width, height]: Box): ScreenBounds => ({ x, y, width, height });
@@ -70,19 +78,26 @@ export class UiaClient {
   private starting?: Promise<LineClient>;
   private awareness = 'unaware';
   private failures = 0;
+  private nativeFailed = false;
   private idle?: ReturnType<typeof setTimeout>;
   /** Code of the last failed snapshot (e.g. EKITE when Kite itself is in front), cleared on success. */
   lastError?: string;
   constructor(private options: UiaOptions) {}
   get supported() { return process.platform === 'win32' && this.failures < 3; }
-  private async start(): Promise<LineClient> {
+  /** The native sidecar when available and not yet failed, else Windows PowerShell running the script. */
+  private async command(): Promise<{ executable: string; args: string[]; native: boolean }> {
+    const native = this.options.native === undefined ? helperPath() : this.options.native;
+    if (native && !this.nativeFailed) return { executable: native, args: ['--sidecar', this.options.name ?? 'uia'], native: true };
     const script = this.options.script ?? uiaScript;
     const file = path.join(this.options.directory, `${this.options.name ?? 'uia'}-${createHash('sha256').update(script).digest('hex').slice(0, 12)}.ps1`);
     await mkdir(this.options.directory, { recursive: true });
     await writeFile(file, script, 'utf8');
     const executable = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const child = (this.options.spawn ?? spawn)(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
-      { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    return { executable, args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], native: false };
+  }
+  private async start(): Promise<LineClient> {
+    const { executable, args, native } = await this.command();
+    const child = (this.options.spawn ?? spawn)(executable, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.child = child;
     // stderr can contain local paths; drain it without logging.
     child.stderr?.resume();
@@ -90,7 +105,11 @@ export class UiaClient {
     child.once('error', () => { client.close('ESPAWN'); if (this.child === child) this.reset(); });
     child.once('exit', () => { client.close('EEXIT'); if (this.child === child) this.reset(); });
     child.stdin.on('error', () => client.close('EEXIT'));
-    const ping = await client.request<{ awareness?: string }>({ op: 'ping' }, this.options.startMs ?? 20000);
+    // A native sidecar that can't start falls back to the PowerShell script on the next try.
+    const ping = await client.request<{ awareness?: string }>({ op: 'ping' }, this.options.startMs ?? 20000).catch((error: unknown) => {
+      if (native) this.nativeFailed = true;
+      throw error;
+    });
     this.awareness = typeof ping.awareness === 'string' ? ping.awareness : 'unaware';
     return client;
   }

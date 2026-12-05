@@ -1,6 +1,6 @@
 import { screen } from 'electron';
 import { generateText } from 'ai';
-import { uIOhook, type UiohookMouseEvent } from 'uiohook-napi';
+import { globalInput, type InputMouseEvent as UiohookMouseEvent } from '../input/globalInput';
 import type { CursorPoint, ModelEntry, ProviderId, ScreenBounds } from '../../shared/types';
 import { classifyGuideCommand, type GuideAction, type GuidePlan, type GuideStep, type GuideView } from '../../shared/guide';
 import { captureDisplay, prepareImages } from '../vision/service';
@@ -33,7 +33,7 @@ export class GuideService {
   constructor(private deps: GuideServiceDeps) {
     this.uia = new UiaClient({ directory: deps.directory, excludePid: process.pid, log: deps.log,
       toDip: (rect, awareness) => process.platform === 'win32' && awareness !== 'unaware' ? screen.screenToDipRect(null, rect) : rect });
-    uIOhook.on('mousedown', this.mouse); uIOhook.on('keydown', this.key);
+    globalInput.on('mousedown', this.mouse); globalInput.on('keydown', this.key);
   }
   private mouse = (event: UiohookMouseEvent) => {
     const session = this.session; if (!session) return;
@@ -151,6 +151,6 @@ export class GuideService {
   stop() { this.session?.stop(); }
   dispose() {
     this.stop(); this.uia.stop();
-    uIOhook.removeListener('mousedown', this.mouse); uIOhook.removeListener('keydown', this.key);
+    globalInput.removeListener('mousedown', this.mouse); globalInput.removeListener('keydown', this.key);
   }
 }

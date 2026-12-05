@@ -109,9 +109,16 @@ public static class Wiggle {
     assert.equal(typed.ok, true, JSON.stringify(typed));
     await delay(150); snap = await client.snapshot(target);
     assert.equal(find(snap, 'Notes').value, 'Kite typed this ✓ café');
-    assert.ok(find(snap, 'Notes').patterns.includes('text'));
-    assert.equal((await client.act(snap.seq, find(snap, 'Notes').ref, 'selectall')).via, 'selectall');
-    assert.equal((await client.keys(target, snap.seq, -1, [{ text: 'replaced' }])).ok, true);
+    if (find(snap, 'Notes').patterns.includes('text')) {
+      // The PowerShell sidecar's managed client reads Win32 edit boxes through TextPattern.
+      assert.equal((await client.act(snap.seq, find(snap, 'Notes').ref, 'selectall')).via, 'selectall');
+      assert.equal((await client.keys(target, snap.seq, -1, [{ text: 'replaced' }])).ok, true);
+    } else {
+      // kite-native's COM client reads them through ValuePattern instead: replacing is one SetValue, no keyboard.
+      assert.ok(find(snap, 'Notes').patterns.includes('value'));
+      assert.deepEqual(await client.act(snap.seq, find(snap, 'Notes').ref, 'selectall'), { ok: false, code: 'ENOTEXT' });
+      assert.deepEqual(await client.act(snap.seq, find(snap, 'Notes').ref, 'set', { text: 'replaced' }), { ok: true, via: 'value', pending: false });
+    }
     await delay(150); snap = await client.snapshot(target);
     assert.equal(find(snap, 'Notes').value, 'replaced', 'selecting through UI Automation, then typing, replaces the text');
     // Shortcuts with modifiers: Shift+Home selects back to the start, then typing replaces it.

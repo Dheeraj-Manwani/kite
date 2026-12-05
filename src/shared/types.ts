@@ -29,6 +29,8 @@ export type VoiceEventType = 'ptt:start' | 'ptt:stop' | 'ptt:cancel' | 'ptt:tooS
   | 'tool:approvalRequired' | 'tool:decision' | 'tool:executing' | 'tool:result' | 'approval:resume' | 'approval:reply' | 'reminder:fired'
   | 'tts:start' | 'tts:chunk' | 'tts:timestamps' | 'tts:done' | 'tts:stop' | 'tts:error' | 'guide:announce';
 export interface VoiceEvent { type: VoiceEventType; id: number; text?: string; title?: string; setup?: boolean; timing?: Timing; settings?: boolean;
+  /** The push-to-talk sound cue already played from the native helper; the renderer must not play it again. */
+  nativeEarcon?: boolean;
   conversationId?: string;
   modelLabel?: string; replyLabel?: string;
   attachment?: import('./vision').ScreenAttachment;

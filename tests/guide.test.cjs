@@ -305,6 +305,13 @@ test('guide code can only observe input: no synthesized clicks, keys, or UI Auto
   assert.match(uiaScript, /^[\x09\x0a\x0d\x20-\x7e]*$/, 'Windows PowerShell reads BOM-less scripts as ANSI');
   for (const forbidden of ['InvokePattern', 'TogglePattern', 'ValuePattern', 'SelectionItemPattern.Select', '.Expand(', '.Invoke(', 'SendInput', 'mouse_event', 'keybd_event', 'SetCursorPos', 'SetFocus', 'PostMessage', 'SendMessage'])
     assert.equal(uiaScript.includes(forbidden), false, forbidden);
+  // The native guide sidecar: its module only reads, and the `uia` mode dispatches nothing but ping and snapshot.
+  const native = path.join(__dirname, '../native/kite-native/src');
+  const reader = fs.readFileSync(path.join(native, 'uia.rs'), 'utf8');
+  for (const forbidden of ['InvokePattern', 'TogglePattern', 'ValuePattern', 'SelectionItemPattern', '.Expand(', '.Invoke(', '.Select(', 'SendInput', 'send_keys', 'key(', 'bring_to_front', 'SetFocus', 'SetValue', 'PostMessage', 'SendMessage'])
+    assert.equal(reader.includes(forbidden), false, 'uia.rs: ' + forbidden);
+  const dispatch = fs.readFileSync(path.join(native, 'sidecar.rs'), 'utf8');
+  assert.deepEqual(dispatch.match(/\("uia", [^)]*\)/g), ['("uia", Some("snapshot")'], 'the uia mode only takes snapshots');
   for (const file of fs.readdirSync(path.join(__dirname, '../src/main/guide')))
     assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../src/main/guide', file), 'utf8'), /keyTap|keyToggle|robotjs|nut-tree/, file);
 });
@@ -351,7 +358,7 @@ test('UI Automation client writes its script, pins PowerShell, converts rectangl
     : { ok: true, ms: 3, window: { title: 'Doc', process: 'WINWORD', pid: 4, rect: [0, 0, 2000, 1000] },
       elements: [{ name: 'Footer', role: 'SplitButton', automationId: 'F', help: '', enabled: true, layer: 0, rect: [200, 100, 50, 40], expanded: false }] });
   const conversions = [];
-  const uia = new UiaClient({ directory, excludePid: 77, spawn: f.spawn, idleMs: 60000,
+  const uia = new UiaClient({ directory, excludePid: 77, spawn: f.spawn, idleMs: 60000, native: null,
     toDip: (r, awareness) => { conversions.push(awareness); return { x: r.x / 2, y: r.y / 2, width: r.width / 2, height: r.height / 2 }; } });
   const snap = await uia.snapshot();
   assert.deepEqual(snap.elements[0].rect, { x: 100, y: 50, width: 25, height: 20 }); assert.deepEqual(snap.window.rect, { x: 0, y: 0, width: 1000, height: 500 });
@@ -365,10 +372,30 @@ test('UI Automation client writes its script, pins PowerShell, converts rectangl
   child.emit('exit', 1); await flush(2);
   assert.ok(await uia.snapshot(), 'restarts after the sidecar exits'); assert.equal(f.spawned.length, 2);
   uia.stop(); assert.equal(f.spawned[1].exitCode, 1);
-  const broken = new UiaClient({ directory, excludePid: 77, spawn: fakeSpawn(() => null).spawn, startMs: 5, toDip: r => r });
+  const broken = new UiaClient({ directory, excludePid: 77, spawn: fakeSpawn(() => null).spawn, startMs: 5, toDip: r => r, native: null });
   for (let i = 0; i < 3; i++) assert.equal(await broken.snapshot(), null);
   assert.equal(broken.lastError, 'ETIMEOUT');
   assert.equal(broken.supported, false, 'three failed starts disable UI Automation for the session');
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+test('UI Automation client prefers kite-native (no PowerShell) and falls back to the script when it cannot start', { skip: process.platform !== 'win32' }, async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kite-uia-'));
+  const ok = fakeSpawn(r => r.op === 'ping' ? { ok: true, awareness: 'process' } : { ok: true, ms: 1, window: { title: '', process: '', pid: 1, rect: [0, 0, 1, 1] }, elements: [] });
+  const uia = new UiaClient({ directory, excludePid: 77, spawn: ok.spawn, toDip: r => r, native: 'C:\\kite\\kite-native.exe' });
+  assert.ok(await uia.snapshot());
+  assert.equal(ok.spawned[0].file, 'C:\\kite\\kite-native.exe'); assert.deepEqual(ok.spawned[0].args, ['--sidecar', 'uia']);
+  assert.deepEqual(fs.readdirSync(directory), [], 'no script is written for the native sidecar');
+  uia.stop();
+  const act = new UiaClient({ directory, excludePid: 77, spawn: ok.spawn, toDip: r => r, native: 'C:\\kite\\kite-native.exe', name: 'act', script: 'x' });
+  await act.request({ op: 'ping' }, 1000); assert.deepEqual(ok.spawned[1].args, ['--sidecar', 'act']); act.stop();
+  // The native sidecar never answers: the next start uses PowerShell.
+  let calls = 0;
+  const flaky = fakeSpawn(r => (calls++ === 0 ? null : r.op === 'ping' ? { ok: true, awareness: 'process' } : { ok: true, ms: 1, window: { title: '', process: '', pid: 1, rect: [0, 0, 1, 1] }, elements: [] }));
+  const fallback = new UiaClient({ directory, excludePid: 77, spawn: flaky.spawn, startMs: 50, toDip: r => r, native: 'C:\\kite\\kite-native.exe' });
+  assert.equal(await fallback.snapshot(), null);
+  assert.ok(await fallback.snapshot(), 'second start uses the script');
+  assert.match(flaky.spawned[1].file, /powershell\.exe$/i); assert.equal(fs.readFileSync(flaky.spawned[1].args.at(-1), 'utf8'), uiaScript);
+  fallback.stop();
   fs.rmSync(directory, { recursive: true, force: true });
 });
 test('UI Automation requests carry the excluded pid and optional window handle', { skip: process.platform !== 'win32' }, async () => {

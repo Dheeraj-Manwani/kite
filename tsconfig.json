@@ -12,5 +12,6 @@
     "outDir": "dist",
     "moduleResolution": "bundler",
     "resolveJsonModule": true
-  }
+  },
+  "exclude": ["node_modules", "bower_components", "jspm_packages", "dist", "spikes"]
 }

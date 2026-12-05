@@ -1,4 +1,4 @@
-import { uIOhook, UiohookKey } from 'uiohook-napi';
+import { globalInput, InputKey as UiohookKey } from './globalInput';
 import { initialPtt, stepPtt, PttAction } from './pttMachine';
 import { settingsConfig } from '../settings/config';
 
@@ -29,12 +29,12 @@ export function startPttHook(onAction: (action: PttAction | 'escape') => void, c
   };
   const keydown = ({ keycode }: { keycode: number }) => handle(keycode, true);
   const keyup = ({ keycode }: { keycode: number }) => handle(keycode, false);
-  uIOhook.on('keydown', keydown); uIOhook.on('keyup', keyup);
-  try { uIOhook.start(); } catch (error) {
-    uIOhook.removeListener('keydown', keydown); uIOhook.removeListener('keyup', keyup); throw error;
+  globalInput.on('keydown', keydown); globalInput.on('keyup', keyup);
+  try { globalInput.start(); } catch (error) {
+    globalInput.removeListener('keydown', keydown); globalInput.removeListener('keyup', keyup); throw error;
   }
   return () => {
-    uIOhook.removeListener('keydown', keydown); uIOhook.removeListener('keyup', keyup);
-    uIOhook.stop(); physical.clear(); state = initialPtt();
+    globalInput.removeListener('keydown', keydown); globalInput.removeListener('keyup', keyup);
+    globalInput.stop(); physical.clear(); state = initialPtt();
   };
 }

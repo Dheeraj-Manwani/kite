@@ -247,3 +247,18 @@ test('clipboard work serializes across interrupted sessions',async()=>{
   const next=harness('approved',false,[impl('write_clipboard').writeClipboard(async()=>events.push('new write'))]);await next.session.approve('b','write_clipboard',{text:'new'},true);const nextWork=next.session.tools().write_clipboard.execute({text:'new'},{toolCallId:'b'});
   await new Promise(r=>setImmediate(r));assert.deepEqual(events,['start']);release();await work;await nextWork;assert.deepEqual(events,['start','restore','new write']);
 });
+
+test('pasting with an empty clipboard (an item with no types) pastes, then leaves the clipboard empty', async () => {
+  const Module = require('node:module'), load = Module._load;
+  // Electron refuses a ClipboardItem with no entries, as the real one does.
+  class Item { constructor(entries) { if (!Object.keys(entries).length) throw new TypeError("Failed to construct 'ClipboardItem': at least one MIME type is required."); this.entries = entries; this.types = Object.keys(entries); } async getType(type) { return this.entries[type]; } }
+  let value = null, pasted, cleared = 0;
+  const clipboard = { read: async () => [{ types: [], getType: async () => { throw Error('no types'); } }], write: async () => { throw Error('nothing to restore'); }, readText: async () => value ?? '', writeText: async text => { value = text; }, clear: () => { cleared++; value = null; } };
+  let port;
+  try { Module._load = function (name, ...args) { return name === 'electron' ? { clipboard, ClipboardItem: Item } : load.call(this, name, ...args); }; port = require('../src/main/tools/electronClipboard.ts').electronClipboard; }
+  finally { Module._load = load; delete require.cache[require.resolve('../src/main/tools/electronClipboard.ts')]; }
+  assert.deepEqual(await port.read(), []);
+  const { pasteText } = require('../src/main/tools/clipboard.ts');
+  await pasteText(port, 'hello', new AbortController().signal, () => { pasted = value; }, async () => undefined);
+  assert.equal(pasted, 'hello'); assert.equal(cleared, 1); assert.equal(value, null);
+});

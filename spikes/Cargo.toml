@@ -1,0 +1,10 @@
+# Phase 0 spikes for the Tauri 2 + native core revamp (throwaway; see spikes/README.md).
+[workspace]
+resolver = "2"
+members = ["tauri-idle", "overlay", "capture"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+debug = false

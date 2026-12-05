@@ -2,6 +2,7 @@ import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-nati
 import { PublisherGithub } from '@electron-forge/publisher-github';
 import { copyRuntimeModules } from './build/runtimeModules';
 import path from 'node:path';
+import { execSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
@@ -13,10 +14,18 @@ import { FuseV1Options, FuseVersion } from '@electron/fuses';
 const config: ForgeConfig = {
   packagerConfig: {
     asar: true, icon: path.resolve('assets/kite.ico'), executableName: 'Kite',
+    // kite-native (capture, input hooks, sound cues) ships next to app.asar as resources/kite-native.exe.
+    ...(process.platform === 'win32' ? { extraResource: [path.resolve('native/target/release/kite-native.exe')] } : {}),
     ...(process.env.WINDOWS_CERTIFICATE_FILE ? { windowsSign: { certificateFile: process.env.WINDOWS_CERTIFICATE_FILE, certificatePassword: process.env.WINDOWS_CERTIFICATE_PASSWORD } } : {}),
   },
   rebuildConfig: { force: true },
-  hooks: { packageAfterCopy: async (_config, buildPath, version, _platform, arch) => {
+  hooks: { generateAssets: async () => {
+    // Build kite-native before `start` and `package` (Windows). Without cargo, an existing build is used.
+    if (process.platform !== 'win32') return;
+    const exe = path.resolve('native/target/release/kite-native.exe');
+    try { execSync('cargo build --release --manifest-path native/Cargo.toml', { stdio: 'inherit' }); }
+    catch (error) { if (!(await fs.stat(exe).catch((): null => null))) throw error; console.warn('[native] cargo build failed; using the existing kite-native.exe'); }
+  }, packageAfterCopy: async (_config, buildPath, version, _platform, arch) => {
     await copyRuntimeModules(buildPath);
     // Vite's Forge plugin excludes source assets from its package allowlist.
     await fs.cp(path.resolve('assets'), path.join(buildPath, 'assets'), { recursive: true });

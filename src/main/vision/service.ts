@@ -5,9 +5,31 @@ import path from 'node:path';
 import { getOverlayWindow } from '../window/overlay';
 import { trusted } from '../ipc/trust';
 import { protectedCapture } from './captureCore';
+import { nativeHelper } from '../native/helper';
+import { SidecarError } from '../guide/uia';
+import { logEvent } from '../logging';
 import type { ScreenBounds } from '../../shared/types';
 import { analyzeStrokes, contains, ScreenCaptureError, type DisplayInfo, type ScreenEvent, type Stroke, type VisionImages, type VisionTurn } from '../../shared/vision';
 const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/**
+ * The display through kite-native's warm Desktop Duplication (Windows), or null to use desktopCapturer:
+ * helper unavailable, display rotated or on a secure desktop, or any other failure. Never throws
+ * except for an abort.
+ */
+async function captureNative(d: Electron.Display, signal?: AbortSignal): Promise<{ png: Buffer; totalMs: number } | null> {
+  const helper = nativeHelper();
+  if (process.platform !== 'win32' || !helper.available) return null;
+  const r = screen.dipToScreenRect(null, d.bounds);
+  try {
+    const shot = await helper.request<{ png: string; width: number; height: number; totalMs: number }>({ op: 'capture', rect: [r.x, r.y, r.width, r.height] }, 3000, signal);
+    if (Math.abs(shot.width - r.width) > 2 || Math.abs(shot.height - r.height) > 2) { logEvent('capture:native', { ok: false, code: 'ESIZE' }); return null; }
+    return { png: Buffer.from(shot.png, 'base64'), totalMs: shot.totalMs };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    logEvent('capture:native', { ok: false, code: error instanceof SidecarError ? error.code : 'ECAPTURE' });
+    return null;
+  }
+}
 const send = (event: ScreenEvent) => getOverlayWindow()?.webContents.send('screen:event', event);
 let lookingTimer: ReturnType<typeof setTimeout>;
 let queue: Promise<unknown> = Promise.resolve();
@@ -39,13 +61,18 @@ export function captureDisplay(displayId: number, signal?: AbortSignal): Promise
         wait: () => delay(40),
         capture: async () => {
           signal?.throwIfAborted();
+          const step = performance.now();
+          const native = await captureNative(d, signal);
+          if (native) { logEvent('capture:native', { ok: true, durationMs: Math.round(performance.now() - step), totalMs: native.totalMs }); return native.png; }
           const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: {
             width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) } });
           const source = sources.find(s => s.display_id === String(d.id));
           if (!source || source.thumbnail.isEmpty()) throw new Error('Screen capture unavailable');
           const size = source.thumbnail.getSize();
           if (Math.abs(size.width - d.bounds.width * d.scaleFactor) > 2 || Math.abs(size.height - d.bounds.height * d.scaleFactor) > 2) throw new Error('Unexpected capture dimensions');
-          return source.thumbnail.toPNG();
+          const png = source.thumbnail.toPNG();
+          logEvent('capture:electron', { ok: true, durationMs: Math.round(performance.now() - step) });
+          return png;
         },
       });
       return { png, display, captureMs: performance.now() - started };

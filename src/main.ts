@@ -14,6 +14,8 @@ import { registerAboutIPC } from './main/ipc/about';
 import { startCursorTracking, stopCursorTracking } from './main/cursor';
 import { startVoiceService } from './main/voice/service';
 import { startBackgroundService } from './main/background/bootstrap';
+import { nativeHelper } from './main/native/helper';
+import { globalInput } from './main/input/globalInput';
 
 let stopVoice: (() => Promise<void>) | undefined;
 let stopBackground: (() => Promise<void>) | undefined;
@@ -33,12 +35,15 @@ if (backgroundSpike >= 0) {
   });
 } else if (smoke) {
   app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'kite-packaged-smoke-')));
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     try { const db = openDatabase(path.join(app.getPath('userData'), 'smoke.db')); db.createConversation('smoke', Date.now()); db.close();
       for (const theme of ['light', 'dark']) for (const state of ['', '-paused', '-update', '-paused-update']) {
         if (nativeImage.createFromPath(path.join(app.getAppPath(), 'assets', 'tray', `${theme}${state}.ico`)).isEmpty()) throw new Error('Missing tray asset');
       }
-      uIOhook.start(); uIOhook.stop(); process.stdout.write('ok\n'); app.exit(0);
+      uIOhook.start(); uIOhook.stop();
+      // The packaged native helper must start and answer (Windows): capture and hotkeys depend on it.
+      if (process.platform === 'win32') { const helper = nativeHelper(); await helper.request({ op: 'ping' }, 5000); helper.stop(); }
+      process.stdout.write('ok\n'); app.exit(0);
     } catch { process.stderr.write('smoke failed\n'); app.exit(1); }
   });
 } else if (started) {
@@ -46,6 +51,7 @@ if (backgroundSpike >= 0) {
 } else if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   setupLogging(() => appEvent({ type: 'fault' }));
+  nativeHelper({ log: logEvent }); globalInput.configure(logEvent);
   app.on('second-instance', () => { if (app.isReady()) createSettingsWindow(); });
   app.whenReady().then(() => {
     if (process.platform === 'win32') app.setAppUserModelId('com.squirrel.kite.Kite');
@@ -59,6 +65,11 @@ else {
     try { stopVoice = startVoiceService(); }
     catch { dialog.showErrorBox('Kite voice could not start', 'Check that the native keyboard and SQLite modules are built for this Electron version. Restart Kite after repairing the installation.'); }
     startCursorTracking();
+    if (process.platform === 'win32') {
+      // Open the Desktop Duplication sessions now, so the first capture is as fast as the rest.
+      void nativeHelper().request({ op: 'warm' }, 5000).catch((): void => undefined);
+      nativeHelper().onEvent(e => { if (e.event === 'earcon') logEvent(`earcon:${e.kind === 'release' ? 'release' : 'listen'}`, { durationMs: Number(e.keyToBufferMs) }); });
+    }
     if (!app.isPackaged && !globalShortcut.register('CommandOrControl+Shift+D', () => {
       getOverlayWindow()?.webContents.send('dev:togglePanel');
     })) logEvent('shortcut:unavailable');
@@ -77,6 +88,7 @@ app.on('window-all-closed', () => {
 });
 app.on('will-quit', () => {
   stopCursorTracking();
+  nativeHelper().stop();
   globalShortcut.unregisterAll();
 });
 app.on('before-quit', event => {
