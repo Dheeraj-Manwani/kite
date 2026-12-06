@@ -9,11 +9,15 @@
 
 mod act;
 mod capture;
+mod clipboard;
 mod focus;
 mod hooks;
+mod mic;
 mod out;
+mod quiet;
 mod sidecar;
 mod sound;
+mod speech;
 mod uia;
 mod win;
 
@@ -36,6 +40,8 @@ fn main() {
     }
     let capture = capture::Worker::start();
     let sound = sound::Worker::start();
+    let mic = mic::Worker::start();
+    let speech = speech::Worker::start();
 
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
@@ -56,6 +62,10 @@ fn main() {
                 }
             }
             "earcon" | "sound-warm" => sound.send(id, req),
+            "speech-warm" | "speech-start" | "speech-chunk" | "speech-done" | "speech-stop" => speech.send(id, req),
+            "mic-warm" | "record-start" | "record-stop" | "record-cancel" => mic.send(id, req),
+            "clipboard-text" => clipboard::send(id, req),
+            "quiet" => out::reply(id, quiet::read(&req)),
             _ => out::fail(id, "EOP"),
         }
     }

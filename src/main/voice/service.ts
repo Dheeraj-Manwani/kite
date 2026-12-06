@@ -36,6 +36,9 @@ import { configureProviders, getModel } from '../ai/providers';
 import { providerIds, providerTraits, describeModel } from '../ai/catalog';
 import { openPreferences } from '../settings/preferences';
 import { nativeHelper } from '../native/helper';
+import { whenNotQuiet } from '../native/quiet';
+import { NativeMic } from '../native/mic';
+import { NativeSpeech } from '../native/speech';
 import { listModels, listVoices, testKey } from '../ai/discovery';
 import { TTSService } from './tts';
 import { createKiteTray } from '../tray';
@@ -117,20 +120,36 @@ export function startVoiceService() {
   const redactMessages = (messages: import('../ai/conversation').ChatMessage[]) => messages.map(m => m.role === 'assistant' ? { ...m, content: memory.redact(m.content) }
     : { ...m, content: typeof m.content === 'string' ? memory.redact(m.content) : m.content.map(part => part.type === 'text' ? { ...part, text: memory.redact(part.text) } : part) });
   let ownsEscape = false;
+  const mic = new NativeMic({ available: () => process.platform === 'win32' && nativeHelper().available, request: (request, timeoutMs) => nativeHelper().request(request, timeoutMs), log: logEvent });
+  const deliver = (event: import('../../shared/types').VoiceEvent) => {
+    const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send(event.type, event);
+    const setup = getSettingsWindow(); if (setup?.webContents.getURL().endsWith('#onboarding')) setup.webContents.send(event.type, event);
+  };
+  const speech = new NativeSpeech({ available: () => process.platform === 'win32' && nativeHelper().available, request: (request, timeoutMs) => nativeHelper().request(request, timeoutMs), send: deliver, log: logEvent });
+  nativeHelper().onEvent(event => {
+    speech.position(event);
+    // The kite's listening animation follows the helper's microphone level (about 30 a second, not logged).
+    if (event.event === 'mic-level' && Number.isSafeInteger(event.take)) deliver({ type: 'voice:level', id: event.take as number, level: Math.max(0, Math.min(1, Number(event.level) || 0)) });
+  });
   const emit = (event: import('../../shared/types').VoiceEvent) => {
+    event = speech.route(event);
+    if (event.type === 'ptt:start' && mic.start(event.id)) event = { ...event, nativeMic: true };
+    else if (event.type === 'ptt:stop') mic.stop(event.id);
+    else if (event.type === 'ptt:cancel' || event.type === 'ptt:tooShort' || event.type === 'voice:aborted') mic.cancel();
     // Push-to-talk cues play from kite-native, straight from the hook, instead of after the renderer's round trip.
     if ((event.type === 'ptt:start' || event.type === 'ptt:stop') && preferences.get().earcons && process.platform === 'win32' && nativeHelper().available) {
       event = { ...event, nativeEarcon: true };
       void nativeHelper().request({ op: 'earcon', kind: event.type === 'ptt:start' ? 'listen' : 'release' }, 2000).catch((): void => undefined);
     }
-    const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send(event.type, event); const setup = getSettingsWindow(); if (setup?.webContents.getURL().endsWith('#onboarding')) setup.webContents.send(event.type, event); logEvent(event.type, event.timing); };
+    deliver(event); logEvent(event.type, event.timing); };
   const tts = new TTSService(() => secrets.getKey('cartesia'), event => controller.ttsEvent(event));
   const apps = new AppIndex(); void apps.scan();
   const approvals = new ApprovalBroker(card => controller.presentApproval(card), (card, decision) => controller.approvalDecision(card, decision));
   const reminders = new ReminderScheduler(history, reminder => {
     try { if (Notification.isSupported()) new Notification({ title: 'Kite reminder', body: reminder.label }).show(); }
     catch { console.warn('Kite could not show a Windows notification; delivering the reminder in the overlay.'); }
-    controller.reminder(reminder);
+    // Windows holds its own notification during Do Not Disturb; the spoken reminder waits for a presentation, full-screen app or call to end.
+    whenNotQuiet(() => controller.reminder(reminder), { log: logEvent });
   }, () => preferences.get().dryRun);
   const auditChanged = () => {
     const overlay = getOverlayWindow(); if (overlay && !overlay.isDestroyed()) overlay.webContents.send('tools:changed', history.recentTools());
@@ -550,7 +569,10 @@ export function startVoiceService() {
     if (trusted(event, 'overlay') && Number.isSafeInteger(id) && ['started', 'ended', 'failed'].includes(type)) controller.playback(id, type);
   });
   ipcMain.on('tts:stopSpeech', (event, id: number) => {
-    if (trusted(event, 'overlay') && Number.isSafeInteger(id)) controller.mute(id);
+    if (trusted(event, 'overlay') && Number.isSafeInteger(id)) { speech.stop(); controller.mute(id); }
+  });
+  ipcMain.on('tts:nativeStop', (event, stream: number) => {
+    if (trusted(event, 'overlay') && Number.isSafeInteger(stream)) speech.stop(stream);
   });
   ipcMain.handle('secrets:has' , (event, provider: unknown) => {
     if (!trusted(event, 'either') || !validProvider(provider)) return false;
@@ -570,14 +592,26 @@ export function startVoiceService() {
   const marksSchema = z.array(z.string().regex(/^[A-Za-z0-9_-]{1,40}$/)).max(8);
   ipcMain.handle('voice:submit', async (event, buffer: unknown, id: unknown, inputStrokes: unknown = [], inputMarks: unknown = []): Promise<OperationResult> => {
     const strokes = strokesSchema.safeParse(inputStrokes), marks = marksSchema.safeParse(inputMarks ?? []);
-    if (!strokes.success || !marks.success || !trusted(event, 'overlay') || !Number.isSafeInteger(id) || !(buffer instanceof ArrayBuffer) || (!buffer.byteLength && !strokes.data.length && !marks.data.length) || buffer.byteLength > settingsConfig.maxAudioBytes) {
+    if (!strokes.success || !marks.success || !trusted(event, 'overlay') || !Number.isSafeInteger(id) || !(buffer instanceof ArrayBuffer) || (!buffer.byteLength && !strokes.data.length && !marks.data.length && !mic.pending(id as number)) || buffer.byteLength > settingsConfig.maxAudioBytes) {
       return { ok: false, error: 'Invalid or oversized recording.' };
     }
-    await controller.submit(id as number, buffer, strokes.data, marks.data);
+    // A native take arrives with an empty buffer from the renderer (which only sends its strokes and marks then).
+    const outcome = await mic.result(id as number);
+    if (outcome.kind === 'audio' && outcome.take.audio.byteLength <= settingsConfig.maxAudioBytes) {
+      logEvent('mic:native', { durationMs: outcome.take.durationMs, count: outcome.take.audio.byteLength, peakRms: outcome.take.peak });
+      await controller.submit(id as number, outcome.take.audio, strokes.data, marks.data);
+    } else if (buffer.byteLength || strokes.data.length || marks.data.length) await controller.submit(id as number, buffer, strokes.data, marks.data);
+    else controller.audioResult(id as number, outcome.kind === 'failed' ? (outcome.code === 'EDENIED' ? 'micDenied' : 'captureFailed') : 'empty');
     return { ok: true };
   });
   ipcMain.on('voice:audioResult', (event, id: number, result: 'empty' | 'micDenied' | 'captureFailed') => {
-    if (trusted(event, 'overlay') && Number.isSafeInteger(id) && ['empty', 'micDenied', 'captureFailed'].includes(result)) controller.audioResult(id, result);
+    if (!trusted(event, 'overlay') || !Number.isSafeInteger(id) || !['empty', 'micDenied', 'captureFailed'].includes(result)) return;
+    // The renderer heard nothing (or failed); the native take may still have the question.
+    void mic.result(id).then(async outcome => {
+      if (outcome.kind !== 'audio' || outcome.take.audio.byteLength > settingsConfig.maxAudioBytes) { controller.audioResult(id, result); return; }
+      logEvent('mic:native', { durationMs: outcome.take.durationMs, count: outcome.take.audio.byteLength, peakRms: outcome.take.peak });
+      await controller.submit(id, outcome.take.audio);
+    }).catch((): void => undefined);
   });
   ipcMain.handle('dev:recentMessages', (event): OperationResult => {
     if (app.isPackaged || !trusted(event, 'overlay')) return { ok: false };

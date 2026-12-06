@@ -301,8 +301,12 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "cpal",
+ "crc32fast",
+ "flate2",
+ "opus-pure",
  "png",
  "serde_json",
+ "simd-adler32",
  "windows 0.101.0",
 ]
 
@@ -510,6 +514,12 @@ dependencies = [
  "objc2",
  "objc2-core-foundation",
 ]
+
+[[package]]
+name = "opus-pure"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5698f600b1e6ade6b0122e8de6f94c30cb2d15cd74df2e0e34ebaeca3c6ba7f7"
 
 [[package]]
 name = "pin-project-lite"

@@ -262,3 +262,74 @@ test('pasting with an empty clipboard (an item with no types) pastes, then leave
   await pasteText(port, 'hello', new AbortController().signal, () => { pasted = value; }, async () => undefined);
   assert.equal(pasted, 'hello'); assert.equal(cleared, 1); assert.equal(value, null);
 });
+
+test('Kite\'s pasted text goes through the native clipboard when main enables it, and falls back to Electron', async () => {
+  const Module = require('node:module'), load = Module._load;
+  let value = '';
+  const clipboard = { writeText: text => { value = 'electron:' + text; } };
+  let mod;
+  try { Module._load = function (name, ...args) { return name === 'electron' ? { clipboard, ClipboardItem: class {} } : load.call(this, name, ...args); }; mod = require('../src/main/tools/electronClipboard.ts'); }
+  finally { Module._load = load; delete require.cache[require.resolve('../src/main/tools/electronClipboard.ts')]; }
+  await mod.electronClipboard.writeText('a'); assert.equal(value, 'electron:a', 'nothing native until main opts in');
+  mod.useNativeClipboard(async text => { value = 'native:' + text; });
+  await mod.electronClipboard.writeText('b'); assert.equal(value, 'native:b');
+  mod.useNativeClipboard(async () => { throw new Error('helper gone'); });
+  await mod.electronClipboard.writeText('c'); assert.equal(value, 'electron:c', 'a helper failure still pastes');
+});
+
+test('unprompted reminders wait while Kite should stay quiet, then arrive; nothing waits forever', async () => {
+  const { whenNotQuiet } = require('../src/main/native/quiet.ts');
+  const timers = [], logs = []; let now = 0, delivered = 0;
+  const answers = ['presentation', 'presentation', null];
+  const options = { check: async () => answers.shift(), everyMs: 30000, maxMs: 3600000, now: () => now, log: (e, d) => logs.push([e, d]),
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: () => {} };
+  const flush = () => new Promise(r => setImmediate(r));
+  whenNotQuiet(() => delivered++, options); await flush();
+  assert.equal(delivered, 0); assert.equal(timers.at(-1).ms, 30000); assert.deepEqual(logs[0], ['quiet:hold:presentation', undefined]);
+  now = 30000; timers.at(-1).fn(); await flush(); assert.equal(delivered, 0);
+  now = 60000; timers.at(-1).fn(); await flush(); assert.equal(delivered, 1); assert.deepEqual(logs.at(-1), ['quiet:release', { durationMs: 60000 }]);
+  // Not quiet: delivered at once, nothing logged.
+  whenNotQuiet(() => delivered++, { ...options, check: async () => null }); await flush(); assert.equal(delivered, 2);
+  // Quiet for longer than maxMs: delivered anyway. Cancelled: never delivered.
+  now = 0; const longTimers = timers.length;
+  whenNotQuiet(() => delivered++, { ...options, check: async () => 'call' }); await flush();
+  now = 3600000; timers.at(-1).fn(); await flush(); assert.equal(delivered, 3); assert.ok(timers.length > longTimers);
+  const cancel = whenNotQuiet(() => delivered++, { ...options, check: async () => 'dnd' }); await flush(); cancel();
+  timers.at(-1).fn(); await flush(); assert.equal(delivered, 3);
+});
+
+test('push-to-talk records in kite-native; silence, failures and a broken helper are told apart', async () => {
+  const { NativeMic, SILENCE_RMS } = require('../src/main/native/mic.ts');
+  const sent = [], logs = [];
+  let peak = 0.2, fail = null, available = true;
+  const ogg = Buffer.from('OggS fake opus');
+  const mic = new NativeMic({
+    available: () => available, log: event => logs.push(event),
+    request: async request => {
+      sent.push(request.op);
+      if (fail && request.op === fail.op) throw Object.assign(new Error(fail.code), { code: fail.code });
+      return request.op === 'record-stop' ? { take: 7, audio: ogg.toString('base64'), peak, durationMs: 1200 } : {};
+    },
+  });
+  assert.equal(mic.start(7), true); mic.stop(7); assert.equal(mic.pending(7), true);
+  const first = await mic.result(7);
+  assert.equal(first.kind, 'audio'); assert.deepEqual(Buffer.from(first.take.audio), ogg); assert.equal(first.take.durationMs, 1200);
+  assert.equal((await mic.result(7)).kind, 'none', 'a take is handed out once');
+  peak = SILENCE_RMS / 2; mic.start(7); mic.stop(7);
+  assert.equal((await mic.result(7)).kind, 'silent'); assert.ok(logs.includes('mic:native:silent'));
+  peak = 0.2; mic.start(8); mic.stop(8);
+  assert.deepEqual(await mic.result(8), { kind: 'failed', code: 'ETAKE' }, 'a reply for another take is not used');
+  mic.start(7); mic.stop(9); assert.equal(mic.pending(9), false, 'stopping a press that is not recording does nothing');
+  fail = { op: 'record-stop', code: 'EIDLE' }; mic.start(7); mic.stop(7);
+  assert.deepEqual(await mic.result(7), { kind: 'failed', code: 'EIDLE' }); assert.ok(logs.includes('mic:native:error'));
+  assert.equal(mic.usable, true, 'a failed stop keeps the helper for the next press');
+  fail = null; mic.start(7); mic.cancel(); assert.equal((await mic.result(7)).kind, 'none');
+  assert.deepEqual(sent.slice(-2), ['record-start', 'record-cancel']);
+  const before = sent.length; mic.cancel(); assert.equal(sent.length, before, 'nothing to cancel when not recording');
+  fail = { op: 'record-start', code: 'EDENIED' }; assert.equal(mic.start(10), true); mic.stop(10);
+  assert.deepEqual(await mic.result(10), { kind: 'failed', code: 'EDENIED' });
+  assert.equal(mic.usable, false); assert.equal(mic.start(11), false, 'after a start failure the renderer records');
+  available = false;
+  const off = new NativeMic({ available: () => false, request: async () => { throw new Error('unused'); } });
+  assert.equal(off.start(1), false); off.stop(1); assert.equal((await off.result(1)).kind, 'none');
+});

@@ -18,6 +18,7 @@ import { MailStore } from '../connectors/mail/store';
 import { GmailConnector } from '../connectors/mail/gmail';
 import { registerMailIPC } from '../ipc/mail';
 import { statusLabels } from '../../shared/background';
+import { whenNotQuiet } from '../native/quiet';
 import { CareerDiscovery } from './career/discovery';
 import { CareerBrowser } from './career/browser';
 import { registerCareerIPC } from '../ipc/career';
@@ -42,7 +43,8 @@ export function startBackgroundService() {
     changed: () => changed(),
     notice: run => {
       const text = `${run.agentName}: ${['inbox_briefing', 'career_scout', 'job_application'].includes(run.workflow) ? statusLabels[run.status] : run.message}`;
-      appEvent({ type: 'background:notice', text, runId: run.id });
+      // The overlay's bubble waits out a presentation, full-screen app, Do Not Disturb or call; the Windows notice is the OS's to hold.
+      whenNotQuiet(() => appEvent({ type: 'background:notice', text, runId: run.id }));
       if (!process.env.KITE_TEST_MODE && Notification.isSupported()) {
         const notice = new Notification({ title: run.status === 'waiting_user' ? 'Kite needs your input' : 'Kite agent update', body: text });
         notice.on('click', () => createSettingsWindow('agents', run.id)); notice.show();

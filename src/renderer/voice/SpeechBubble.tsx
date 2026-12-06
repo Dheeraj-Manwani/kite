@@ -152,7 +152,7 @@ export function SpeechBubble() {
       window.kite.reportPlayback(latest.current, type);
       if (type === 'started') { useKiteStore.getState().setMood('talking'); }
       else { playbackDone = true; speaking = false; setSpeakingNow(false); if (type === 'failed') update({ ...state.current, voiceStatus: 'Voice unavailable · text only' }); complete(); }
-    });
+    }, stream => window.kite.stopNativeSpeech(stream));
     stopSpeech.current = () => {
       stoppedSpeech.current = latest.current;
       player.stop(); runtime.speechLevel = 0; speaking = false; playbackDone = true; setSpeakingNow(false);
@@ -167,7 +167,8 @@ export function SpeechBubble() {
         while (wordIndex < starts.length && starts[wordIndex] <= elapsed) { wordIndex++; voiceRuntime.wordAt = performance.now(); }
       }
     };
-    void recorder.warm().catch((): void => undefined);
+    // On Windows the native helper records, so the renderer only opens the microphone if a press falls back to it.
+    if (window.kite.platform !== 'win32') void recorder.warm().catch((): void => undefined);
     const reset = (id: number) => {
       recorder.cancel(); player.stop(); latest.current = id; clearTimeout(idleTimer);
       starts = []; wordIndex = 0; dismissed.current = false; stoppedSpeech.current = null; setSpeakingNow(false);
@@ -204,7 +205,7 @@ export function SpeechBubble() {
           useKiteStore.getState().setMood('listening');
           if (voiceRuntime.reaction?.kind !== 'flinch') react('perk');
           if (!event.nativeEarcon) earcon('listen');
-          void recorder.start(event.id);
+          if (event.nativeMic) recorder.startNative(event.id); else void recorder.start(event.id);
         } else { useKiteStore.getState().setMood('thinking'); if (event.text !== 'Voice preview') react('costume'); }
         void player.warm().catch((): void => undefined); return;
       }
@@ -232,8 +233,11 @@ export function SpeechBubble() {
         case 'voice:thinking': voiceRuntime.waitingSince ||= performance.now(); useKiteStore.getState().setMood('thinking'); break;
         case 'voice:transcript': conversationMode.current = true; update({ ...state.current, visible: true, turn: true, transcript: event.text ?? '', text: '', streaming: true }); break;
         case 'tts:start':
-          if (stoppedSpeech.current === event.id) break;
-          player.begin(); starts = []; wordIndex = 0; speaking = true; playbackDone = false; setSpeakingNow(true); break;
+          if (stoppedSpeech.current === event.id) { if (event.speechStream) window.kite.stopNativeSpeech(event.speechStream); break; }
+          player.begin(); if (event.speechStream) player.beginNative(event.speechStream);
+          starts = []; wordIndex = 0; speaking = true; playbackDone = false; setSpeakingNow(true); break;
+        case 'voice:level': if (event.level !== undefined) recorder.nativeLevel(event.id, event.level); break;
+        case 'tts:position': if (speaking && event.speechStream && event.position) player.position(event.speechStream, event.position); break;
         case 'tts:chunk': if (speaking && event.audio) player.chunk(event.audio); break;
         case 'tts:timestamps':
           if (event.timestamps && speaking) {

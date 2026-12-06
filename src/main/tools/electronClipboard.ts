@@ -1,4 +1,12 @@
 import { clipboard, ClipboardItem } from 'electron';
+
+let nativeWriteText: ((text: string) => Promise<void>) | undefined;
+/**
+ * Kite's own text (what it pastes) goes through kite-native on Windows, marked to stay out of clipboard history,
+ * cloud sync and clipboard monitors. Set by main at startup; Electron's writeText is the fallback.
+ */
+export function useNativeClipboard(writeText: ((text: string) => Promise<void>) | undefined) { nativeWriteText = writeText; }
+
 /** Read-backed ClipboardItems cannot be written back. Materialize every payload
  * before replacing the clipboard, so restoration never depends on a live read handle. */
 export const electronClipboard = {
@@ -13,6 +21,9 @@ export const electronClipboard = {
   },
   write: (items: ClipboardItem[]) => clipboard.write(items),
   readText: () => clipboard.readText(),
-  writeText: (text: string) => clipboard.writeText(text),
+  async writeText(text: string) {
+    if (nativeWriteText) { try { await nativeWriteText(text); return; } catch { /* the helper is unavailable: plain write */ } }
+    clipboard.writeText(text);
+  },
   clear: () => clipboard.clear(),
 };

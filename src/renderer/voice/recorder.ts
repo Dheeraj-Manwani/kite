@@ -5,7 +5,8 @@ import { voiceRuntime } from './runtime';
 
 const SILENCE_RMS = 0.012;
 const MIME = 'audio/webm;codecs=opus';
-/** Tracks stay disabled between presses; the analyser runs in the kite's one rAF. */
+/** Tracks stay disabled between presses; the analyser runs in the kite's one rAF. On Windows the native helper records
+ * instead (startNative): this class then only follows its level and sends the press's strokes and marks on release. */
 export class VoiceRecorder {
   private stream: MediaStream | undefined;
   private context: AudioContext | undefined;
@@ -15,6 +16,11 @@ export class VoiceRecorder {
   private warmup: Promise<void> | undefined;
   private disposed = false;
   private current: { id: number; recorder?: MediaRecorder; peak: number; discard: boolean; chunks: Blob[] } | undefined;
+  private native: { id: number; level: number; at: number } | undefined;
+  /** The helper records press `id`; nothing is captured here. */
+  startNative(id: number) { this.cancel(); this.native = { id, level: 0, at: 0 }; voiceRuntime.captureStartMs = 0; }
+  /** A level report (0..1) from the helper for press `id`. */
+  nativeLevel(id: number, level: number) { if (this.native?.id === id) { this.native.level = level; this.native.at = performance.now(); } }
   warm() {
     if (this.warmup) return this.warmup;
     this.warmup = (async () => {
@@ -71,6 +77,13 @@ export class VoiceRecorder {
     }
   }
   sample(dt: number) {
+    const native = this.native;
+    if (native) {
+      // Reports come about every 32 ms; without one for a while, treat it as quiet.
+      const level = performance.now() - native.at > 150 ? 0 : native.level;
+      runtime.audioLevel = (runtime.audioLevel ?? 0) + (level - (runtime.audioLevel ?? 0)) * (1 - Math.exp(-dt * 18));
+      return;
+    }
     const job = this.current;
     if (!job?.recorder || job.recorder.state !== 'recording' || !this.analyser || !this.samples) return;
     this.analyser.getFloatTimeDomainData(this.samples);
@@ -81,6 +94,15 @@ export class VoiceRecorder {
     runtime.audioLevel = (runtime.audioLevel ?? 0) + (level - (runtime.audioLevel ?? 0)) * (1 - Math.exp(-dt * 18));
   }
   stop(id: number) {
+    if (this.native) {
+      if (this.native.id !== id) return;
+      this.native = undefined; runtime.audioLevel = 0;
+      // The audio is already with main; it decides between speech, silence and failure.
+      const all = submittedStrokes(id), { strokes, marks } = splitMarks(all, boardRuntime.hit, boardRuntime.frame);
+      void window.kite.submitAudio(new ArrayBuffer(0), id, strokes, marks)
+        .then(result => { if (!result.ok) window.kite.reportAudioResult(id, 'captureFailed'); }, () => window.kite.reportAudioResult(id, 'captureFailed'));
+      return;
+    }
     const job = this.current;
     if (!job || job.id !== id) return;
     // Releasing while permission/device setup is pending must never start a late recording.
@@ -98,6 +120,7 @@ export class VoiceRecorder {
     runtime.audioLevel = 0;
   }
   cancel() {
+    this.native = undefined;
     const job = this.current;
     if (job) { job.discard = true; job.chunks = []; if (job.recorder?.state !== 'inactive') job.recorder?.stop(); }
     this.current = undefined; this.pause();

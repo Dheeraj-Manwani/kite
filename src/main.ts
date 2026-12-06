@@ -16,6 +16,7 @@ import { startVoiceService } from './main/voice/service';
 import { startBackgroundService } from './main/background/bootstrap';
 import { nativeHelper } from './main/native/helper';
 import { globalInput } from './main/input/globalInput';
+import { useNativeClipboard } from './main/tools/electronClipboard';
 
 let stopVoice: (() => Promise<void>) | undefined;
 let stopBackground: (() => Promise<void>) | undefined;
@@ -68,7 +69,12 @@ else {
     if (process.platform === 'win32') {
       // Open the Desktop Duplication sessions now, so the first capture is as fast as the rest.
       void nativeHelper().request({ op: 'warm' }, 5000).catch((): void => undefined);
+      // Open the microphone stream now (it stays paused, and the microphone unused, until a push-to-talk press).
+      void nativeHelper().request({ op: 'mic-warm' }, 5000).catch((): void => undefined);
+      void nativeHelper().request({ op: 'speech-warm' }, 5000).catch((): void => undefined);
       nativeHelper().onEvent(e => { if (e.event === 'earcon') logEvent(`earcon:${e.kind === 'release' ? 'release' : 'listen'}`, { durationMs: Number(e.keyToBufferMs) }); });
+      // Pasted text stays out of clipboard history, cloud sync and clipboard monitors.
+      useNativeClipboard(async text => { if (!nativeHelper().available) throw new Error('unavailable'); await nativeHelper().request({ op: 'clipboard-text', text }, 3000); });
     }
     if (!app.isPackaged && !globalShortcut.register('CommandOrControl+Shift+D', () => {
       getOverlayWindow()?.webContents.send('dev:togglePanel');

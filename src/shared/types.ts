@@ -24,13 +24,22 @@ export interface SettingsSnapshot { settings: AppSettings; models: ModelEntry[];
 export type KeyStatus = 'ok' | 'invalid key' | 'no credit / rate-limited' | 'network error' | 'model unavailable';
 export interface Timing { captureMs?: number; transcribeMs: number; firstTokenMs: number; totalMs: number; ttsFirstAudioMs?: number; voiceToVoiceMs?: number; voiceAverageMs?: number }
 export type VoiceEventType = 'ptt:start' | 'ptt:stop' | 'ptt:cancel' | 'ptt:tooShort' | 'text:start' | 'conversation:started'
-  | 'voice:thinking' | 'voice:transcript' | 'voice:empty' | 'voice:aborted'
+  | 'voice:thinking' | 'voice:transcript' | 'voice:empty' | 'voice:aborted' | 'voice:level'
   | 'vision:attached' | 'vision:routed' | 'vision:done' | 'llm:delta' | 'llm:done' | 'llm:error' | 'model:changed' | 'model:fallback' | 'voice:muted' | 'voice:metrics'
   | 'tool:approvalRequired' | 'tool:decision' | 'tool:executing' | 'tool:result' | 'approval:resume' | 'approval:reply' | 'reminder:fired'
-  | 'tts:start' | 'tts:chunk' | 'tts:timestamps' | 'tts:done' | 'tts:stop' | 'tts:error' | 'guide:announce';
+  | 'tts:start' | 'tts:chunk' | 'tts:timestamps' | 'tts:done' | 'tts:stop' | 'tts:error' | 'tts:position' | 'guide:announce';
+/** Where native playback of a spoken answer is: seconds heard, seconds handed to the device, and loudness 0..1. */
+export interface SpeechPosition { state: 'started' | 'playing' | 'ended' | 'failed'; elapsed: number; played: number; level: number }
 export interface VoiceEvent { type: VoiceEventType; id: number; text?: string; title?: string; setup?: boolean; timing?: Timing; settings?: boolean;
   /** The push-to-talk sound cue already played from the native helper; the renderer must not play it again. */
   nativeEarcon?: boolean;
+  /** This press records in the native helper; the renderer only sends its strokes and marks on release. */
+  nativeMic?: boolean;
+  /** Microphone level 0..1 from the native helper while recording (voice:level). */
+  level?: number;
+  /** This answer's audio plays in the native helper (stream number); its chunks arrive without audio. */
+  speechStream?: number;
+  position?: SpeechPosition;
   conversationId?: string;
   modelLabel?: string; replyLabel?: string;
   attachment?: import('./vision').ScreenAttachment;
@@ -130,6 +139,10 @@ export interface KiteAPI {
   previewVoice(): Promise<OperationResult>;
   reportPlayback(id: number, event: 'started' | 'ended' | 'failed'): void;
   stopSpeech(id: number): void;
+  /** Stops native playback of one stream (the renderer stopped its player). */
+  stopNativeSpeech(stream: number): void;
+  /** The OS Kite runs on, from Node's process.platform. */
+  platform: string;
   submitText(text: string, approvalId?: string, target?: import('./replyTarget').ReplyTarget): Promise<OperationResult>;
   replyTargets(): Promise<import('./replyTarget').ReplyTargets | null>;
   selectReplyTarget(target: import('./replyTarget').ReplyTarget): Promise<OperationResult>;

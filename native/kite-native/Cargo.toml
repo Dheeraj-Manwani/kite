@@ -3,11 +3,17 @@ name = "kite-native"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Kite's native helper: screen capture, input hooks, sound cues and UI Automation sidecars over newline-delimited JSON on stdio"
+description = "Kite's native helper: screen capture, input hooks, sound cues, push-to-talk recording, spoken answers and UI Automation sidecars over newline-delimited JSON on stdio"
 
 [dependencies]
 base64 = "0.23.1"
 cpal = "0.18.2"
-png = "0.18"
+crc32fast = "1.5"
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
+opus-pure = "0.2.6"
 serde_json = "1.0.154"
-windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+simd-adler32 = "0.3"
+windows = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_Accessibility", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+png = "0.18"

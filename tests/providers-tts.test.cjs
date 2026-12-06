@@ -203,3 +203,45 @@ test('invalid, credit/rate, model and network key errors are sanitized',async()=
     assert.equal(keyErrorStatus(new TypeError('fetch failed')),'network error');
   }finally{global.fetch=original;}
 });
+
+test('spoken answers play in kite-native: audio goes to the helper, positions drive the renderer player', async () => {
+  const { NativeSpeech } = require('../src/main/native/speech.ts');
+  const sent = [], delivered = [], logs = [];
+  let fail = null;
+  const speech = new NativeSpeech({
+    available: () => true, send: e => delivered.push(e), log: e => logs.push(e),
+    request: async r => { sent.push(r); if (fail === r.op) throw Object.assign(new Error('x'), { code: 'ENOAUDIO' }); return {}; },
+  });
+  const start = speech.route({ type: 'tts:start', id: 4 });
+  assert.equal(start.speechStream, 1);
+  const chunk = speech.route({ type: 'tts:chunk', id: 4, audio: new Float32Array([0.25, -0.5]).buffer });
+  assert.equal(chunk.audio, undefined); assert.equal(chunk.speechStream, 1);
+  assert.deepEqual(Buffer.from(sent[1].audio, 'base64'), Buffer.from(new Float32Array([0.25, -0.5]).buffer));
+  assert.equal(speech.route({ type: 'tts:chunk', id: 3, audio: new ArrayBuffer(4) }).audio.byteLength, 4, 'another turn is untouched');
+  speech.route({ type: 'tts:done', id: 4 });
+  speech.position({ event: 'speech', stream: 1, state: 'started', elapsed: 0.01, played: 0.2, level: 0.3 });
+  speech.position({ event: 'speech', stream: 9, state: 'playing', elapsed: 1, played: 1, level: 1 });
+  assert.deepEqual(delivered.map(e => [e.type, e.id, e.position.state]), [['tts:position', 4, 'started']]);
+  speech.route({ type: 'ptt:start', id: 5 });
+  assert.deepEqual(sent.map(r => r.op), ['speech-start', 'speech-chunk', 'speech-done', 'speech-stop'], 'a new press stops the answer');
+  speech.stop(1); assert.equal(sent.length, 4, 'nothing left to stop');
+  fail = 'speech-start'; speech.route({ type: 'tts:start', id: 6 }); await tick();
+  assert.equal(delivered.at(-1).position.state, 'failed'); assert.ok(logs.includes('speech:native:error'));
+  assert.equal(speech.route({ type: 'tts:start', id: 7 }).speechStream, undefined, 'after a failure the renderer plays');
+
+  const { VoicePlayback } = require('../src/renderer/voice/playback.ts');
+  const reports = [], stopped = [];
+  const player = new VoicePlayback(e => reports.push(e), s => stopped.push(s));
+  player.beginNative(2);
+  player.chunk(new Float32Array(10).buffer); player.finish();
+  assert.equal(player.elapsed, -1); assert.deepEqual(reports, []);
+  player.position(2, { state: 'playing', elapsed: 0.2, played: 0.5, level: 0.8 });
+  assert.equal(reports[0], 'started'); assert.ok(player.elapsed >= 0.2 && player.elapsed <= 0.5);
+  assert.ok(player.sample(0.05) > 0);
+  player.position(3, { state: 'ended', elapsed: 9, played: 9, level: 0 }); assert.equal(reports.length, 1, 'another stream is ignored');
+  player.position(2, { state: 'ended', elapsed: 0.5, played: 0.5, level: 0 });
+  assert.deepEqual(reports, ['started', 'ended']); assert.equal(player.elapsed, 0.5);
+  player.stop(); assert.deepEqual(stopped, [], 'an ended stream needs no stop');
+  player.beginNative(3); player.stop(); assert.deepEqual(stopped, [3]);
+  player.beginNative(4); player.position(4, { state: 'failed', elapsed: 0, played: 0, level: 0 }); assert.equal(reports.at(-1), 'failed');
+});
