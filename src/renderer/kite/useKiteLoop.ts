@@ -34,6 +34,13 @@ export const cursorInput: { point: CursorPoint; geometry: CursorGeometry | null 
 // A brief reaction takes over the pose for a moment; then tools, then the mood decide it (docs/design.md K-05).
 const reactionPoses: Partial<Record<Reaction, PoseName>> = { approved: 'approved', denied: 'declined', puzzled: 'lost', tangled: 'tangled' };
 
+/**
+ * The benchmark's painted-UI marker: the next animation frame runs once the first frame with the kite was presented.
+ * The overlay may still be hidden then (it animates while hidden, and reports itself visible regardless), so main logs
+ * the marker once its window is also shown.
+ */
+function markFirstFrame() { requestAnimationFrame(() => window.kite.logEvent('ui:first-frame')); }
+
 export function useKiteLoop(refs: KiteElements) {
   useEffect(() => {
     const svg = refs.svg.current, bodyNode = refs.body.current, sailNode = refs.sail.current;
@@ -365,6 +372,7 @@ export function useKiteLoop(refs: KiteElements) {
       const blinking = captureBlink || time - blinkStart < config.blinkDuration;
       eyesNode.style.display = config.eyes ? '' : 'none';
       runtime.renderedFrames++; runtime.frameMs = performance.now() - renderStarted;
+      if (runtime.renderedFrames === 1) markFirstFrame();
       eyesNode.setAttribute('transform', `translate(${look ? clamp((vr.target.x - body.x.value) / 100, -2, 2) : clamp(body.x.velocity / 900, -1, 1)} 0) scale(1 ${blinking ? 0.1 : 1})`);
     }
     frame = requestAnimationFrame(tick);

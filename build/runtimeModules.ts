@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 /** Vite externals and the packaging dependency roots share this source of truth. */
-export const runtimeModules = ['better-sqlite3', 'uiohook-napi', 'ws', 'electron-log', 'update-electron-app', 'elkjs', '@mathjax/src', 'pdf-lib'];
+export const runtimeModules = ['uiohook-napi', 'ws', 'electron-log', 'update-electron-app', 'elkjs', '@mathjax/src', 'pdf-lib'];
 async function packageRoot(name: string, from: string) {
   // Resolve from the actual dependent package. Forge's config loader can override require.resolve and its paths option.
   const resolve = createRequire(path.join(from, 'package.json')).resolve;

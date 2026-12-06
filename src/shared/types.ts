@@ -103,7 +103,7 @@ export interface KiteAPI {
   exportHistory(id: string): Promise<OperationResult>;
   reportFrame(fps: number, frameMs: number): void;
   getPerf(): Promise<import('./release').PerfSnapshot>;
-  logEvent(event: 'renderer:ready' | 'renderer:error', data?: { durationMs?: number }): void;
+  logEvent(event: 'renderer:ready' | 'renderer:error' | 'ui:first-frame', data?: { durationMs?: number }): void;
   focusOverlay(): void;
   getAbout(): Promise<AboutInfo | null>;
   aboutAction(action: 'logs' | 'report' | 'restart'): void;

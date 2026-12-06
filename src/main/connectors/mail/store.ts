@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { Database } from '../../storage/sqlite';
 import type { SecretCipher } from '../../settings/secretsCore';
 import type { MailAccount } from '../../../shared/mail';
 
@@ -8,7 +8,7 @@ export const publicAccount = (a: StoredMailAccount): MailAccount => ({ id: a.id,
 
 /** Tokens/client credentials are OS-encrypted, separate from run payloads, and never returned by IPC. */
 export class MailStore {
-  private db: Database.Database;
+  private db: Database;
   constructor(filename: string, private cipher: SecretCipher) {
     if (!cipher.isEncryptionAvailable()) throw new MailStoreError();
     this.db = new Database(filename); this.db.pragma('journal_mode = WAL'); this.db.pragma('secure_delete = ON'); this.db.pragma('busy_timeout = 5000');

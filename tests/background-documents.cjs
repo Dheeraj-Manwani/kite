@@ -84,7 +84,7 @@ app.whenReady().then(async () => {
     const legacyFile = path.join(root, 'legacy.db'), legacy = new BackgroundStore(legacyFile, cipher);
     const old = { ...record, id: randomUUID(), requestId: randomUUID(), inputs: [{ name: 'old.txt', text: 'Legacy frozen input' }], agent: { ...record.agent, workflow: 'text_pdf' }, status: 'waiting_user', request: { id: randomUUID(), kind: 'approval', binding: 'legacy-bound-input', message: 'Approve text PDF', expiresAt: Date.now() + 60000 }, approvedBinding: null };
     delete old.agent.targetBytes; legacy.insert(old, 'Legacy approval'); legacy.saveAgent(old.agent); legacy.close();
-    const Database = require('better-sqlite3'), v1 = new Database(legacyFile); v1.exec('DROP TABLE agent_sources'); v1.pragma('user_version = 1'); v1.close();
+    const { Database } = require('../src/main/storage/sqlite.ts'), v1 = new Database(legacyFile); v1.exec('DROP TABLE agent_dispatches; DROP TABLE agent_schedules; DROP TABLE agent_sources'); v1.pragma('user_version = 1'); v1.close();
     const migrated = new BackgroundStore(legacyFile, cipher);
     assert.equal(migrated.get(old.id).request.binding, 'legacy-bound-input'); assert.equal(migrated.get(old.id).inputs[0].text, 'Legacy frozen input'); assert.equal(migrated.agent(old.agent.id).workflow, 'text_pdf');
     const binaryId = randomUUID(); migrated.insert({ ...record, id: randomUUID(), requestId: randomUUID() }, 'New binary run', [{ id: binaryId, bytes: original }]); assert.equal(hashOf(migrated.source(binaryId)), sourceHash); migrated.close();

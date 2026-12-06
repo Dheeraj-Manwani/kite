@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { Database } from './sqlite';
 import type { Timing, ModelSelection, ToolAudit, ToolDecision, Reminder } from '../../shared/types';
 import { modelIds } from '../ai/models';
 import type { BoardSummary, SavedBoard } from '../../shared/board';

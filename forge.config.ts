@@ -51,6 +51,8 @@ const config: ForgeConfig = {
           target: 'main',
         },
         { entry: 'src/main/background/executors/documentWorker.ts', config: 'vite.main.config.ts', target: 'main' },
+        // Kite's brain (Phase 2): a utility process started by src/main/brain/host.ts.
+        { entry: 'src/brain/brain.ts', config: 'vite.main.config.ts', target: 'main' },
         {
           entry: 'src/preload.ts',
           config: 'vite.preload.config.ts',

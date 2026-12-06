@@ -76,15 +76,65 @@ unsafe fn scan(key: HKEY, exclude: &[String], users: &mut Vec<String>, descend: 
     }
 }
 
+/// Apps with a microphone stream running right now, from the audio sessions on every active capture device (what the
+/// taskbar's microphone indicator reflects). Unlike the privacy records above, this doesn't depend on Windows keeping
+/// those records current, which some Insider builds don't. Names are executable file names, lowercase.
+fn capture_sessions(exclude: &[String]) -> Vec<String> {
+    use windows::core::Interface;
+    use windows::Win32::Media::Audio::*;
+    use windows::Win32::System::Com::*;
+    let mut users = Vec::new();
+    unsafe {
+        crate::uia::com_init();
+        let Ok(devices) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            .and_then(|e| e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)) else { return users };
+        for i in 0..devices.GetCount().unwrap_or(0) {
+            let Ok(sessions) = devices.Item(i).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)).and_then(|m| m.GetSessionEnumerator()) else { continue };
+            for j in 0..sessions.GetCount().unwrap_or(0) {
+                let Ok(session) = sessions.GetSession(j) else { continue };
+                if session.GetState().ok() != Some(AudioSessionStateActive) { continue; }
+                let Ok(session) = session.cast::<IAudioSessionControl2>() else { continue };
+                if session.IsSystemSoundsSession() == windows::Win32::Foundation::S_OK { continue; }
+                let Ok(pid) = session.GetProcessId() else { continue };
+                let name = format!("{}.exe", crate::win::process_name(pid)).to_lowercase();
+                if name != ".exe" && !exclude.iter().any(|e| e.eq_ignore_ascii_case(&name)) && !users.contains(&name) { users.push(name); }
+            }
+        }
+    }
+    users
+}
+
+/// Whether the foreground window really is a full-screen app: visible, not click-through, covering its whole monitor,
+/// and not one of `exclude`. QUNS_BUSY alone isn't enough: Windows also reports it for a topmost click-through overlay
+/// covering the screen (HeyClicky's, or an older Kite's), with no full-screen app in sight.
+fn fullscreen_foreground(exclude: &[String]) -> bool {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONULL};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, WS_EX_TRANSPARENT};
+    let h = crate::win::root(crate::win::foreground());
+    if !crate::win::is_window(h) || !crate::win::is_visible(h) || crate::win::ex_style(h) & WS_EX_TRANSPARENT.0 != 0 { return false; }
+    let name = format!("{}.exe", crate::win::process_name(crate::win::pid_of(h))).to_lowercase();
+    if exclude.iter().any(|e| e.eq_ignore_ascii_case(&name)) { return false; }
+    unsafe {
+        let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut rect = Default::default();
+        if monitor.is_invalid() || !GetMonitorInfoW(monitor, &mut info).as_bool() || GetWindowRect(h, &mut rect).is_err() { return false; }
+        let m = info.rcMonitor;
+        rect.left <= m.left && rect.top <= m.top && rect.right >= m.right && rect.bottom >= m.bottom
+    }
+}
+
 /// `quiet {exclude?: ["kite.exe", ...]}`
 pub fn read(req: &Value) -> Value {
     let exclude: Vec<String> = req.get("exclude").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_lowercase).collect()).unwrap_or_default();
     let notifications = notifications();
     let dnd = do_not_disturb();
-    let microphone = microphone_users(&exclude);
+    let mut microphone = capture_sessions(&exclude);
+    for name in microphone_users(&exclude) { if !microphone.contains(&name) { microphone.push(name); } }
     let reason = match notifications {
         "presentation" => Some("presentation"),
-        "fullscreen" | "game" | "app" => Some("fullscreen"),
+        "game" | "app" => Some("fullscreen"),
+        "fullscreen" if fullscreen_foreground(&exclude) => Some("fullscreen"),
         _ if dnd.is_some_and(|v| v != 0) => Some("dnd"),
         _ if !microphone.is_empty() => Some("call"),
         _ => None,

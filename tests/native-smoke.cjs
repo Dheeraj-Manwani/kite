@@ -75,7 +75,7 @@ app.whenReady().then(async () => {
     db.boardThumbnail(saved.id,Buffer.from([1]));assert.equal(db.listBoards().length,0);
     assert.equal(db.listConversations('hello').length,0);assert.equal(db.detail('test').messages.length,0);assert.equal(db.recentTools().length,0);
     db.close();
-    const Database=require('better-sqlite3');const legacyPath=path.join(temporary,'legacy.db');const legacy=new Database(legacyPath);
+    const { Database }=require('../src/main/storage/sqlite.ts');const legacyPath=path.join(temporary,'legacy.db');const legacy=new Database(legacyPath);
     legacy.exec(`CREATE TABLE conversations (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL);
       CREATE TABLE messages (id INTEGER PRIMARY KEY, conversation_id TEXT, role TEXT, content TEXT, provider TEXT, model TEXT, created_at INTEGER, transcribe_ms REAL, first_token_ms REAL, total_ms REAL);
       INSERT INTO conversations VALUES ('legacy',1); INSERT INTO messages VALUES (1,'legacy','assistant','keep me','moonshot','kimi-k2.6',1,0,0,0); PRAGMA user_version=1;`);

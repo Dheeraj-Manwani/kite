@@ -45,11 +45,21 @@ export function getDesktopBounds() {
     height: Math.max(...displays.map(bounds => bounds.y + bounds.height)) - y,
   };
 }
+/**
+ * The overlay's bounds. On Windows it starts 1 px below the desktop's top edge: a topmost window covering the whole
+ * monitor counts as a full-screen app, which turns on Do Not Disturb (the "full screen" automatic rule) and puts
+ * SHQueryUserNotificationState in QUNS_BUSY for as long as Kite runs. Moving the top or left edge in clears it;
+ * trimming the bottom or right doesn't.
+ */
+export function getOverlayBounds() {
+  const bounds = getDesktopBounds();
+  return process.platform === 'win32' ? { ...bounds, y: bounds.y + 1, height: bounds.height - 1 } : bounds;
+}
 export function createOverlayWindow(): BrowserWindow {
   if (overlayWindow) return overlayWindow;
   void inputFocus.warm();
   const win = new BrowserWindow({
-    ...getDesktopBounds(), transparent: true, frame: false, alwaysOnTop: true,
+    ...getOverlayBounds(), transparent: true, frame: false, alwaysOnTop: true,
     skipTaskbar: true, resizable: false, hasShadow: false, focusable: false, enableLargerThanScreen: true,
     show: false, backgroundColor: '#00000000',
     webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
@@ -60,9 +70,9 @@ export function createOverlayWindow(): BrowserWindow {
   win.once('ready-to-show', () => {
     win.showInactive();
     // Windows can constrain the initial window to the work area (excluding taskbar).
-    win.setBounds(getDesktopBounds());
+    win.setBounds(getOverlayBounds());
   });
-  const updateBounds = () => win.setBounds(getDesktopBounds());
+  const updateBounds = () => win.setBounds(getOverlayBounds());
   screen.on('display-added', updateBounds);
   screen.on('display-removed', updateBounds);
   screen.on('display-metrics-changed', updateBounds);

@@ -39,7 +39,7 @@ import { nativeHelper } from '../native/helper';
 import { whenNotQuiet } from '../native/quiet';
 import { NativeMic } from '../native/mic';
 import { NativeSpeech } from '../native/speech';
-import { listModels, listVoices, testKey } from '../ai/discovery';
+import { BrainHost } from '../brain/host';
 import { TTSService } from './tts';
 import { createKiteTray } from '../tray';
 import { z } from 'zod';
@@ -88,6 +88,11 @@ export function startVoiceService() {
   const history = openDatabase(path.join(app.getPath('userData'), 'kite.db'));
   configureProviders(secrets);
   const preferences = openPreferences(id => secrets.hasKey(id));
+  // The brain process (src/brain). Phase 2 moves Kite's thinking into it a piece at a time; provider discovery first.
+  const brain = new BrainHost({ log: logEvent, handlers: { 'secrets.get': ({ id }) => ({ key: validProvider(id) ? secrets.getKey(id) || null : null }) } });
+  // Started once the kite is on screen (or after 10 s), so it doesn't compete with launch; a call before then starts it.
+  const startBrain = () => { clearTimeout(brainTimer); brain.ready().catch((): void => undefined); };
+  const brainTimer = setTimeout(startBrain, 10_000);
   const background = getBackgroundService();
   background?.setSettings(() => ({ permissions: preferences.get().permissions, dryRun: preferences.get().dryRun }));
   // Memory (docs/end-to-end-jobs.md §3.4): values encrypted like API keys; the Memory view hears about every change.
@@ -119,7 +124,7 @@ export function startVoiceService() {
   /** Saved values out of everything a chat model is sent, including earlier turns. */
   const redactMessages = (messages: import('../ai/conversation').ChatMessage[]) => messages.map(m => m.role === 'assistant' ? { ...m, content: memory.redact(m.content) }
     : { ...m, content: typeof m.content === 'string' ? memory.redact(m.content) : m.content.map(part => part.type === 'text' ? { ...part, text: memory.redact(part.text) } : part) });
-  let ownsEscape = false;
+  let ownsEscape = false, firstFrameLogged = false;
   const mic = new NativeMic({ available: () => process.platform === 'win32' && nativeHelper().available, request: (request, timeoutMs) => nativeHelper().request(request, timeoutMs), log: logEvent });
   const deliver = (event: import('../../shared/types').VoiceEvent) => {
     const win = getOverlayWindow(); if (win && !win.isDestroyed()) win.webContents.send(event.type, event);
@@ -392,7 +397,18 @@ export function startVoiceService() {
     return { mainMB: own.private / 1024, rendererMB: processes.filter(p=>p.type==='Tab').reduce((n,p)=>n+p.memory.workingSetSize,0)/1024, rendererFPS, frameMs, totalMB: processes.reduce((n,p)=>n+p.memory.workingSetSize,0)/1024,
       cpu: processes.reduce((n,p)=>n+p.cpu.percentCPUUsage,0), processes: processes.length, ...history.voiceStats() };
   });
-  ipcMain.on('log:event', (event, name, data) => { if (trusted(event, 'either') && ['renderer:ready','renderer:error'].includes(name)) logEvent(name, data); });
+  ipcMain.on('log:event', (event, name, data) => {
+    if (!trusted(event, 'either')) return;
+    if (['renderer:ready', 'renderer:error'].includes(name)) logEvent(name, data);
+    // Benchmark marker: the first frame with the kite drawn, in ms since Kite's main process started (once per launch).
+    else if (name === 'ui:first-frame' && trusted(event, 'overlay') && !firstFrameLogged) {
+      firstFrameLogged = true;
+      const log = () => { logEvent('ui:first-frame', { durationMs: Math.round(performance.now()) }); startBrain(); };
+      // Drawn while still hidden: it counts once the window is on screen.
+      const win = getOverlayWindow();
+      if (win && !win.isDestroyed() && !win.isVisible()) win.once('show', log); else log();
+    }
+  });
   if (!preferences.get().onboardingComplete && !process.env.KITE_TEST_MODE) createSettingsWindow('onboarding');
   // Wait until the overlay can receive restored overdue reminders.
   getOverlayWindow()?.webContents.once('did-finish-load', () => reminders.refresh());
@@ -544,18 +560,18 @@ export function startVoiceService() {
   });
   ipcMain.handle('providers:test', async (event, provider: unknown) => {
     if (!trusted(event, 'settings') || !validProvider(provider)) return { status: 'invalid key' };
-    try { return await testKey(provider, secrets.getKey(provider), preferences.get().voiceId); } catch { return { status: 'invalid key' }; }
+    try { return await brain.call('providers.test', { provider, voiceId: preferences.get().voiceId }, 40_000); } catch { return { status: 'network error' }; }
   });
   ipcMain.handle('models:refresh', async (event, provider: unknown): Promise<OperationResult> => {
     if (!trusted(event, 'settings') || !validProvider(provider) || provider === 'cartesia') return { ok: false };
     try { const key = secrets.getKey(provider); if (!key) return { ok: false, error: 'Save a key first.' };
-      preferences.cacheModels(await listModels(provider, key)); return { ok: true };
+      preferences.cacheModels(await brain.call('models.list', { provider }, 40_000)); return { ok: true };
     } catch { return { ok: false, error: 'Could not refresh models. Test your key and connection.' }; }
   });
   ipcMain.handle('voices:refresh', async (event): Promise<OperationResult> => {
     if (!trusted(event, 'settings')) return { ok: false };
     try { const key = secrets.getKey('cartesia'); if (!key) return { ok: false, error: 'Save a Cartesia key first.' };
-      const voices = await listVoices(key); preferences.cacheVoices(voices);
+      const voices = await brain.call('voices.list', {}, 120_000); preferences.cacheVoices(voices);
       if (!preferences.get().voiceId && voices[0]) preferences.update({ voiceId: voices[0].id });
       return { ok: true };
     } catch { return { ok: false, error: 'Could not refresh voices. Test your key and connection.' }; }
@@ -652,5 +668,5 @@ export function startVoiceService() {
   overlay?.webContents.on('did-finish-load', () => { guide.refresh(); board.refresh(); agent.refresh(); });
   overlay?.webContents.on('render-process-gone', reset);
   overlay?.on('closed', reset);
-  return async () => { closingReplies = true; stopUpdates(); offResume(); screen.removeListener('display-metrics-changed', reset); screen.removeListener('display-removed', reset); screen.removeListener('display-added', reset); stopHook(); guide.dispose(); boardVideo.cancel(); board.close(); boardImages.close(); agent.dispose(); reminders.stop(); unsubscribe(); await controller.shutdown(); await waitForTools(); tts.close(); tray.destroy(); history.close(); };
+  return async () => { clearTimeout(brainTimer); brain.stop(); closingReplies = true; stopUpdates(); offResume(); screen.removeListener('display-metrics-changed', reset); screen.removeListener('display-removed', reset); screen.removeListener('display-added', reset); stopHook(); guide.dispose(); boardVideo.cancel(); board.close(); boardImages.close(); agent.dispose(); reminders.stop(); unsubscribe(); await controller.shutdown(); await waitForTools(); tts.close(); tray.destroy(); history.close(); };
 }

@@ -1,7 +1,7 @@
 const { app, safeStorage } = require('electron');
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const Database = require('better-sqlite3');
+const { DatabaseSync: Database } = require('node:sqlite');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'kite-schedules-'));
 app.setPath('userData', path.join(root, 'profile')); process.env.KITE_TEST_MODE = '1';
 app.on('window-all-closed', () => {}); require('./register.cjs');

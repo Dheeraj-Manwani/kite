@@ -1,4 +1,4 @@
-import Database from 'better-sqlite3';
+import { Database } from '../storage/sqlite';
 import { randomUUID } from 'node:crypto';
 import type { SecretCipher } from '../settings/secretsCore';
 import type { BoundMailOptions, InboxBriefing } from '../../shared/mail';
@@ -24,7 +24,7 @@ export const publicRun = (r: RunRecord): BackgroundRun => ({ id: r.id, agentId: 
 
 /** Separate from voice history: deleting a conversation cannot delete an active run. Payloads use OS encryption. */
 export class BackgroundStore {
-  private db: Database.Database;
+  private db: Database;
   constructor(filename: string, private cipher: SecretCipher) {
     if (!cipher.isEncryptionAvailable()) throw new Error('Background agents need OS encryption to save their work.');
     this.db = new Database(filename);

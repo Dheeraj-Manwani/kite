@@ -2,7 +2,11 @@
 # sample idle CPU and memory across its whole process tree (children included,
 # so WebView2, Electron helpers, Bun and PowerShell sidecars all count).
 #
-#   powershell -File scripts/bench/process-bench.ps1 -Name electron-kite -Exe out\Kite-win32-x64\Kite.exe
+#   powershell -File scripts/bench/process-bench.ps1 -Name electron-kite -Exe out\Kite-win32-x64\Kite.exe -Log $env:APPDATA\Kite\logs\kite.log
+#
+# With -Log, it also reads the app's painted-UI marker: the first 'ui:first-frame { durationMs: N }' line the launch
+# writes, N being ms from process start to the first frame with content (the visible-window time can fire on an
+# empty window). Electron Kite writes it; Tauri Kite must write the same line so the two compare.
 #
 # Each run appends one JSON row to docs/performance/revamp/bench.jsonl.
 param(
@@ -12,7 +16,8 @@ param(
   [int]$Runs = 3,          # launches; startup is reported as the median
   [int]$Warm = 25,         # seconds after launch before idle sampling starts
   [int]$Window = 30,       # idle sampling window, seconds
-  [string]$Out = ''
+  [string]$Out = '',
+  [string]$Log = ''        # the app's log file, for the ui:first-frame marker
 )
 $ErrorActionPreference = 'Stop'
 # $PSScriptRoot is empty inside param defaults on Windows PowerShell 5.1
@@ -57,8 +62,17 @@ function Stop-Tree([int]$RootId) {
 }
 
 $exePath = (Resolve-Path $Exe).Path
-$startups = @(); $samples = @()
+$startups = @(); $frames = @(); $samples = @()
+function Get-LogLength { if ($Log -and (Test-Path $Log)) { (Get-Item $Log).Length } else { 0 } }
+function Get-FirstFrame([long]$From) {
+  if (-not $Log -or -not (Test-Path $Log)) { return $null }
+  $stream = [IO.File]::Open($Log, 'Open', 'Read', 'ReadWrite')
+  try { if ($stream.Length -lt $From) { $From = 0 }; [void]$stream.Seek($From, 'Begin'); $text = (New-Object IO.StreamReader($stream)).ReadToEnd() } finally { $stream.Dispose() }
+  $m = [regex]::Match($text, 'ui:first-frame \{ durationMs: (\d+) \}')
+  if ($m.Success) { [int]$m.Groups[1].Value } else { $null }
+}
 for ($run = 1; $run -le $Runs; $run++) {
+  $logFrom = Get-LogLength
   $sw = [Diagnostics.Stopwatch]::StartNew()
   $proc = if ($Arguments) { Start-Process -FilePath $exePath -ArgumentList $Arguments -PassThru } else { Start-Process -FilePath $exePath -PassThru }
   $firstWin = $null
@@ -70,6 +84,7 @@ for ($run = 1; $run -le $Runs; $run++) {
     } else { Start-Sleep -Milliseconds 250 }
   }
   $startups += $firstWin
+  if ($Log) { $frames += Get-FirstFrame $logFrom }
   if ($run -eq $Runs) {
     # idle sample on the last run only, after the app has settled
     $tree = Get-Tree $proc.Id
@@ -98,6 +113,11 @@ $row = [ordered]@{
   first_window_ms_median = if ($valid.Count) { $valid[[int][math]::Floor(($valid.Count - 1) / 2)] } else { $null }
   first_window_ms_all = $startups
   idle_window_s = $Window
+}
+if ($Log) {
+  $validFrames = @($frames | Where-Object { $null -ne $_ } | Sort-Object)
+  $row.first_frame_ms_median = if ($validFrames.Count) { $validFrames[[int][math]::Floor(($validFrames.Count - 1) / 2)] } else { $null }
+  $row.first_frame_ms_all = $frames
 }
 foreach ($p in $samples.PSObject.Properties) { $row[$p.Name] = $p.Value }
 $json = $row | ConvertTo-Json -Compress
